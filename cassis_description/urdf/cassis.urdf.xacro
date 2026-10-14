@@ -1,0 +1,143 @@
+<?xml version="1.0"?>
+<robot name="cassis" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    CASSIS 4-wheel skid-steer robot
+    ─────────────────────────────────────────────────────────────────
+    STL origin: FreeCAD global assembly frame, units = mm (binary STL)
+    Coordinate mapping to ROS (x=forward, y=left, z=up):
+      ROS_x =  -(asm_x - 2560.06) / 1000
+      ROS_y =  -(asm_y -  484.10) / 1000
+      ROS_z =   (asm_z + 1022.54) / 1000
+    This is a 180° rotation around Z + translation; each <visual> applies
+    scale=0.001 then rpy="0 0 π" then a per-mesh xyz offset so that the
+    mesh center lands at (0,0,0) in its own link frame.
+
+    Dimensions from STL bounding-box analysis:
+      wheelbase    : 0.710 m   (FreeCAD: 0.70566 m design)
+      track front  : 0.6334 m
+      track rear   : 0.6130 m
+      wheel radius : 0.2150 m  (FreeCAD: 0.18062 m design — includes hub)
+      wheel width  : 0.1700 m  (design value — STL Y-extent includes hub flanges)
+  -->
+
+  <!-- ── Robot parameters ─────────────────────────────────────── -->
+  <xacro:property name="wheel_radius"       value="0.2150"/>
+  <xacro:property name="wheel_width"        value="0.1700"/>
+  <xacro:property name="wheelbase_half"     value="0.3550"/>
+  <xacro:property name="track_front_half"   value="0.3167"/>
+  <xacro:property name="track_rear_half"    value="0.3065"/>
+
+  <!-- Mesh coordinate correction constants (same for every part) -->
+  <!-- tz_corr = |asm_z_base_link| / 1000 = 1022.54/1000          -->
+  <xacro:property name="mesh_tz" value="1.0225"/>
+
+  <!-- ── Inertia macros ────────────────────────────────────────── -->
+  <xacro:macro name="wheel_inertia" params="m r h">
+    <inertial>
+      <mass value="${m}"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <inertia
+        ixx="${(1.0/12.0)*m*(3*r*r + h*h)}"  ixy="0" ixz="0"
+        iyy="${(1.0/2.0)*m*r*r}"              iyz="0"
+        izz="${(1.0/12.0)*m*(3*r*r + h*h)}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ── base_footprint (virtual ground frame) ─────────────────── -->
+  <link name="base_footprint"/>
+
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child  link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ── base_link (body, origin at wheel-axle height, robot centre) ── -->
+  <link name="base_link">
+    <visual>
+      <!-- body STL assembly centre: (2559.71, 484.10, -935.04) mm        -->
+      <!-- visual offset = (asm_cx/1000, asm_cy/1000, mesh_tz + asm_cz/1000) -->
+      <!-- body centre in base_link frame: (0, 0, 0.0875) m               -->
+      <origin xyz="2.5597 0.4841 ${mesh_tz}" rpy="0 0 3.14159265"/>
+      <geometry>
+        <mesh filename="package://cassis_description/meshes/body.stl"
+              scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="body_grey">
+        <color rgba="0.35 0.35 0.35 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <!-- box derived from STL bounds: 1.234 × 0.838 × 0.375 m -->
+      <origin xyz="0 0 0.0875" rpy="0 0 0"/>
+      <geometry>
+        <box size="1.234 0.838 0.375"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="30.0"/>
+      <origin xyz="0 0 0.0875" rpy="0 0 0"/>
+      <inertia
+        ixx="2.107" ixy="0.0" ixz="0.0"
+        iyy="4.159" iyz="0.0"
+        izz="5.562"/>
+    </inertial>
+  </link>
+
+  <!-- ── Wheel macro ───────────────────────────────────────────── -->
+  <!--   name    : link / mesh filename stem                        -->
+  <!--   jx, jy : joint xyz in base_link (ROS frame)               -->
+  <!--   mx, my : STL assembly centre x,y in metres                -->
+  <xacro:macro name="wheel" params="name jx jy mx my">
+    <link name="${name}">
+      <visual>
+        <origin xyz="${mx} ${my} ${mesh_tz}" rpy="0 0 3.14159265"/>
+        <geometry>
+          <mesh filename="package://cassis_description/meshes/${name}.stl"
+                scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="wheel_black">
+          <color rgba="0.1 0.1 0.1 1.0"/>
+        </material>
+      </visual>
+      <collision>
+        <!-- cylinder rotated so axis aligns with Y (wheel rotation axis) -->
+        <origin xyz="0 0 0" rpy="1.5707963 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+      <xacro:wheel_inertia m="5.0" r="${wheel_radius}" h="${wheel_width}"/>
+    </link>
+
+    <joint name="${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child  link="${name}"/>
+      <origin xyz="${jx} ${jy} 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.05" friction="0.1"/>
+      <limit effort="100.0" velocity="10.0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ── Wheel instances ──────────────────────────────────────── -->
+  <!--  jx/jy: ROS joint positions (derived from STL wheel centres) -->
+  <!--  mx/my: assembly centre of each wheel mesh (m)              -->
+  <xacro:wheel name="front_left_wheel"
+               jx="${wheelbase_half}"  jy="${track_front_half}"
+               mx="2.2051" my="0.1674"/>
+
+  <xacro:wheel name="front_right_wheel"
+               jx="${wheelbase_half}"  jy="${-track_front_half}"
+               mx="2.2051" my="0.8008"/>
+
+  <xacro:wheel name="rear_left_wheel"
+               jx="${-wheelbase_half}" jy="${track_rear_half}"
+               mx="2.9151" my="0.1776"/>
+
+  <xacro:wheel name="rear_right_wheel"
+               jx="${-wheelbase_half}" jy="${-track_rear_half}"
+               mx="2.9151" my="0.7906"/>
+
+</robot>

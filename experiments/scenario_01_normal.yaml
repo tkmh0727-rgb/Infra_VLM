@@ -1,0 +1,19 @@
+scenario_id: scenario_01_normal
+description: Clear crosswalk, green signal, enough remaining time.
+duration_sec: 30
+robot:
+  start_pose_xyz_yaw: [-2.0, 0.0, 0.0, 0.0]
+spat:
+  current_signal_phase: GREEN
+  remaining_time: 12.5
+  crossing_feasibility: true
+objects:
+  pedestrians: []
+  vehicles: []
+  occlusions: []
+lighting:
+  mode: daytime
+expected:
+  decision: PROCEED
+  safe_linear_x_factor: 1.0
+

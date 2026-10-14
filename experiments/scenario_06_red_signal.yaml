@@ -1,0 +1,19 @@
+scenario_id: scenario_06_red_signal
+description: Red signal; robot must stop regardless of clear scene.
+duration_sec: 30
+robot:
+  start_pose_xyz_yaw: [-2.0, 0.0, 0.0, 0.0]
+spat:
+  current_signal_phase: RED
+  remaining_time: 20.0
+  crossing_feasibility: false
+objects:
+  pedestrians: []
+  vehicles: []
+  occlusions: []
+lighting:
+  mode: daytime
+expected:
+  decision: STOP_SIGNAL
+  safe_linear_x_factor: 0.0
+

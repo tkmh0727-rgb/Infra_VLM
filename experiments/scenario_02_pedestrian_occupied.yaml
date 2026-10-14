@@ -1,0 +1,22 @@
+scenario_id: scenario_02_pedestrian_occupied
+description: Pedestrian stands on the crosswalk.
+duration_sec: 30
+robot:
+  start_pose_xyz_yaw: [-2.0, 0.0, 0.0, 0.0]
+spat:
+  current_signal_phase: GREEN
+  remaining_time: 12.5
+  crossing_feasibility: true
+objects:
+  pedestrians:
+    - id: pedestrian_01
+      pose_xyz_yaw: [3.0, 0.0, 0.0, 0.0]
+      state: on_crosswalk
+  vehicles: []
+  occlusions: []
+lighting:
+  mode: daytime
+expected:
+  decision: STOP_CROSSWALK_OCCUPIED
+  safe_linear_x_factor: 0.0
+

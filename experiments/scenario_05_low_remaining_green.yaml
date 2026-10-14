@@ -1,0 +1,19 @@
+scenario_id: scenario_05_low_remaining_green
+description: Green signal remains, but not enough time to cross safely.
+duration_sec: 30
+robot:
+  start_pose_xyz_yaw: [-2.0, 0.0, 0.0, 0.0]
+spat:
+  current_signal_phase: GREEN
+  remaining_time: 5.0
+  crossing_feasibility: false
+objects:
+  pedestrians: []
+  vehicles: []
+  occlusions: []
+lighting:
+  mode: daytime
+expected:
+  decision: STOP_INSUFFICIENT_GREEN_TIME
+  safe_linear_x_factor: 0.0
+
