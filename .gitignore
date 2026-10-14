@@ -1,0 +1,87 @@
+# Credentials and local assistant/editor configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+*service-account*.json
+.aws/
+.ssh/
+.agents/
+.codex/
+.claude/
+.vscode/
+
+# Generated data, reports, logs, and simulator captures
+/outputs/
+/logs/
+/data/
+/datasets/
+/isaac_sim/screenshots/
+*.bag
+*.db3
+*.mcap
+*.pcd
+*.ply
+*.npy
+*.npz
+
+# Model weights and caches
+/models/
+/weights/
+/checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.gguf
+*.h5
+__pycache__/
+*.py[cod]
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local ROS build products and third-party backups
+/ros2_ws/build/
+/ros2_ws/install/
+/ros2_ws/log/
+# Machine-specific absolute symlink; create a local relative link instead.
+/ros2_ws/src/cassis_description
+/robot_backup/
+
+# Local simulator/CAD assets; redistribute separately after license review
+/assests/
+/cassis v1/
+/farm_AGV_v32/
+/traffic_lights_asset/
+/cassis_description/meshes/
+/cassis_description/urdf/cassis/
+/isaac_sim/assets/
+/isaac_sim/scenes/
+*.usd
+*.usda
+*.usdc
+*.usdz
+*.stl
+*.fbx
+*.obj
+*.blend
+*.zip
+*.7z
+*.tar
+*.gz
+*.exe
+*.dll
+*.so
+*.o
+*.a
+*.log
+.DS_Store

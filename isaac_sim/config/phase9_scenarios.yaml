@@ -1,0 +1,126 @@
+# Phase 9 scenario configuration (S1/S2/S3).
+#
+# This is the formal, human-authored scenario spec for Phase 9 sign-off before
+# any ROS2 / VLM / Nav2 / Hybrid Safety Node integration begins. It is read by
+# isaac_sim/scripts/phase9_scenario_validation.py.
+#
+# Baseline stage for all three scenarios: outputs/stages/phase8_scenario_ready.usd
+# Controller: isaac_sim/scripts/phase8_intersection_logic.py (via
+#   phase8_integrated_intersection_controller.py, unchanged by this file)
+#
+# Do not start ROS2/VLM/Nav2/Hybrid Safety Node integration from this config.
+# Do not use this file to justify modifying IntersectionCamera, AMR pose, the
+# AMR fixed joint, AMR FrontCamera, road/sidewalk/crosswalk/signal geometry,
+# signal phase timing, or pedestrian waypoints -- those remain protected.
+
+baseline_stage: outputs/stages/phase8_scenario_ready.usd
+
+protected_prims:
+  - /World/Infrastructure/Cameras/IntersectionCamera
+  - /World/Robots/AMR_Mobile_Test
+  - /World/AMR_GroundFixedJoint
+  - /World/Robots/AMR_Mobile_Test/base_footprint/base_footprint/base_link/Sensors/FrontCamera
+  - /World/Infrastructure/Road
+  - /World/Infrastructure/Sidewalk
+  - /World/Infrastructure/Crosswalk
+  - /World/Infrastructure/RoadMarkings
+  - /World/Infrastructure/TrafficSignals/South
+  - /World/Infrastructure/TrafficSignals/North
+  - /World/Infrastructure/TrafficSignals/NorthApproach
+  - /World/Scenario/Waypoints
+  - /World/ActionGraphs/Phase8IntegratedIntersectionGraph
+
+scenarios:
+  S1_DAY:
+    purpose: Normal daytime baseline scenario.
+    configuration:
+      lighting: normal_daytime
+      vehicle_occluder_01: removed  # confirmed absent from phase8_scenario_ready.usd
+      vehicle_moving_01:
+        enabled: true
+        role: straight_main_road_ungated
+      vehicle_moving_02:
+        enabled: true
+        role: side_road_signal_gated
+      vehicle_moving_03:
+        enabled: true
+        role: white_lead_right_turn_ungated
+      pedestrian:
+        enabled: true
+      amr: static
+      intentional_occlusion: none
+    expected_behavior:
+      - red vehicle (Vehicle_Moving_01) drives straight and remains ungated
+      - blue vehicle (Vehicle_Moving_02) waits at stop line until SIDE_ROAD_GREEN
+      - white vehicle (Vehicle_Moving_03) turns right smoothly
+      - pedestrian departs only during PEDESTRIAN_GREEN
+      - no collision
+      - no camera or AMR drift
+    required_captures:
+      - outputs/camera/phase9/S1_DAY/infra_initial_waiting.png
+      - outputs/camera/phase9/S1_DAY/infra_blue_vehicle_stopped.png
+      - outputs/camera/phase9/S1_DAY/infra_pedestrian_crossing.png
+      - outputs/camera/phase9/S1_DAY/infra_vehicle_passing.png
+      - outputs/camera/phase9/S1_DAY/amr_front_baseline.png
+
+  S2_NIGHT_BACKLIGHT:
+    purpose: Low-visibility or backlight condition.
+    configuration:
+      lighting: night_backlight  # DayKeyLight/DayFillLight intensity reduced + backlight-style key light added; geometry/poses untouched
+      geometry: same_as_S1_DAY
+      vehicle_paths: same_as_S1_DAY
+      pedestrian_paths: same_as_S1_DAY
+      camera_poses: same_as_S1_DAY
+      amr_pose: same_as_S1_DAY
+      intentional_occlusion: none
+    expected_behavior:
+      - all actors behave the same as S1_DAY
+      - geometry and actor poses do not drift
+      - camera pose does not drift
+      - visibility of signal, pedestrian, and vehicles becomes more challenging
+      - infrastructure camera still produces usable images
+    required_captures:
+      - outputs/camera/phase9/S2_NIGHT_BACKLIGHT/infra_night_waiting.png
+      - outputs/camera/phase9/S2_NIGHT_BACKLIGHT/infra_night_pedestrian_crossing.png
+      - outputs/camera/phase9/S2_NIGHT_BACKLIGHT/infra_signal_visibility_low_light.png
+      - outputs/camera/phase9/S2_NIGHT_BACKLIGHT/amr_front_low_visibility.png
+
+  S3_DYNAMIC_OCCLUSION:
+    purpose: Dynamic vehicle occlusion scenario.
+    configuration:
+      vehicle_occluder_01: removed
+      dynamic_occluder: vehicle_moving_02
+      vehicle_moving_02:
+        enabled: true
+        role: dynamic_occluding_vehicle
+        preserves_side_road_green_gating: true
+        hold_profile:
+          enabled: false  # optional scenario-specific slow/hold near crosswalk; existing gated transit already produces a measurable occlusion window (see docs/phase9_dynamic_occlusion_revision.md) so this stays off by default
+          hold_seconds: 0.0
+      vehicle_moving_01:
+        enabled: true
+      vehicle_moving_03:
+        enabled: true
+      pedestrian:
+        enabled: true
+      amr: static  # not moved
+      cameras: unchanged  # not moved
+      road_crosswalk_signal_geometry: unchanged
+    expected_behavior:
+      - blue vehicle waits before stop line until SIDE_ROAD_GREEN
+      - blue vehicle moves slowly or pauses near the crosswalk only in this scenario if required
+      - blue vehicle temporarily reduces AMR FrontCamera visibility of the pedestrian or crosswalk region
+      - InfrastructureCamera still sees broader context
+      - no collision or near-contact
+      - blue vehicle is not re-gated after passing the stop line
+    required_captures:
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/infra_blue_vehicle_waiting.png
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/amr_front_blue_vehicle_waiting.png
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/infra_dynamic_occlusion_moment.png
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/amr_front_dynamic_occlusion_moment.png
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/infra_pedestrian_visible.png
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/amr_front_pedestrian_partially_occluded.png
+      - outputs/camera/phase9/S3_DYNAMIC_OCCLUSION/comparison_infra_vs_amr.md
+
+scope_boundary:
+  - ROS2, VLM, Nav2, and Hybrid Safety Node integration must NOT begin from this file or its validation script.

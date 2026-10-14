@@ -1,0 +1,11 @@
+spat_simulator:
+  intersection_id: isaac_crosswalk_01
+  signal_group: ped_crossing_main
+  crosswalk_length_m: 6.5
+  robot_nominal_velocity_mps: 0.8
+  safety_buffer_sec: 1.0
+  phases:
+    green_duration_sec: 20.0
+    yellow_duration_sec: 3.0
+    red_duration_sec: 20.0
+

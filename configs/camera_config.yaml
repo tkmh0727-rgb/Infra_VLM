@@ -1,0 +1,20 @@
+infra_camera:
+  frame_id: infra_camera_optical_frame
+  resolution:
+    width: 1280
+    height: 720
+  publish_rate_hz: 5
+  focal_length_mm: 24.0
+  clipping_range_m:
+    near: 0.1
+    far: 100.0
+  mounting:
+    position_xyz_m: [-1.5, -4.0, 5.0]
+    target_xyz_m: [3.0, 0.0, 0.0]
+  view_targets:
+    - crosswalk
+    - robot_approach_area
+    - pedestrian_waiting_area
+    - vehicle_approach_lane
+    - occlusion_area
+

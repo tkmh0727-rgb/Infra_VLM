@@ -1,0 +1,23 @@
+scenario_id: scenario_04_occlusion_medium
+description: Parked vehicle blocks part of the crosswalk entrance.
+duration_sec: 30
+robot:
+  start_pose_xyz_yaw: [-2.0, 0.0, 0.0, 0.0]
+spat:
+  current_signal_phase: GREEN
+  remaining_time: 12.5
+  crossing_feasibility: true
+objects:
+  pedestrians: []
+  vehicles: []
+  occlusions:
+    - id: parked_vehicle_01
+      type: parked_vehicle
+      pose_xyz_yaw: [1.5, -2.0, 0.0, 0.0]
+      risk_level: medium
+lighting:
+  mode: daytime
+expected:
+  decision: SLOW_OCCLUSION_RISK
+  safe_linear_x_factor: 0.5
+
