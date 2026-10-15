@@ -47,7 +47,15 @@ DOMAIN_ID_CONTEXTS = [
     "/World/Delivery_Robot/Graphs/OusterIMU/ros2_context",
     "/World/Delivery_Robot/Graphs/OusterTF/Context",
     "/Graphs/ROS_Clock/Context",
+    "/World/Delivery_Robot/Graphs/ZED2i_Left/Context",
+    "/World/Delivery_Robot/Graphs/ZED2i_Right/Context",
 ]
+
+# 신호 인식용 전방 카메라: 왼쪽 RGB만 켜고 오른쪽(RGB+depth)은 RTF를 위해 끈다.
+# enabled 변경은 Play 중에는 반영되지 않으므로 Stop 상태에서 실행 후 Play.
+ZED_LEFT_NODES = ["RenderProduct", "RGBPublish", "CameraInfoPublish"]
+ZED_RIGHT_NODES = ["RenderProduct", "RGBPublish", "CameraInfoPublish", "DepthPublish"]
+ZED_LEFT_CAMERA_INFO_TOPIC = "/zed2i/zed_node/rgb/color/rect/camera_info"
 
 OUSTER_MOUNT_PATH = "/World/Delivery_Robot/base_footprint/ouster_mount"
 OUSTER_MOUNT_TRANSLATE = (0, 0, 0.58996)
@@ -111,6 +119,21 @@ def fix_domain_and_sensors():
         print("[reset_script_nodes] OusterLidar/PointCloudPublish fullScan=True")
 
 
+def configure_zed(left=True, right=False):
+    stage = omni.usd.get_context().get_stage()
+    for side, names, on in (("Left", ZED_LEFT_NODES, left), ("Right", ZED_RIGHT_NODES, right)):
+        for n in names:
+            prim = stage.GetPrimAtPath(f"/World/Delivery_Robot/Graphs/ZED2i_{side}/{n}")
+            if prim.IsValid():
+                prim.GetAttribute("inputs:enabled").Set(on)
+        print(f"[reset_script_nodes] ZED2i_{side} enabled={on}")
+
+    # 좌/우 CameraInfo가 둘 다 상대 토픽 'camera_info'로 겹쳐 있어서 왼쪽 것을 분리
+    info = stage.GetPrimAtPath("/World/Delivery_Robot/Graphs/ZED2i_Left/CameraInfoPublish")
+    if info.IsValid():
+        info.GetAttribute("inputs:topicName").Set(ZED_LEFT_CAMERA_INFO_TOPIC)
+
+
 def clean_orphan_render_products():
     """Delete every RenderProduct under HydraTextures except the viewport's own
     and the one(s) currently referenced by live IsaacCreateRenderProduct nodes.
@@ -145,9 +168,10 @@ def clean_orphan_render_products():
 
 
 def run_full():
-    """Full post-restart recovery: ScriptNodes + domain_id + sensor mount/TF + orphan cleanup."""
+    """Full post-restart recovery: ScriptNodes + domain_id + sensor mount/TF + ZED + orphan cleanup."""
     run()
     fix_domain_and_sensors()
+    configure_zed()
     clean_orphan_render_products()
 
 
