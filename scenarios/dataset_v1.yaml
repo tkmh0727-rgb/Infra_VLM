@@ -1,0 +1,43 @@
+# VLM 횡단 판단 데이터셋 v1 (scenarios/build_dataset.py). Isaac Play 중 Stop 없이 신호 시점·차량 위치만 바꿔 캡처.
+# 샘플 = 교차로 카메라 영상 1장 + VLM 입력 context(vlm_context 형식, 실시간 노드와 동일) + 정답(GT).
+# 로봇은 출발 위치에서 대기 (상태 WAIT, 속도 0). SPaT 유무 비교는 평가 때 context에서 SPaT를 빼서 만든다.
+
+dataset: infra_vlm_v1
+out_root: /media/tupa/SAMSUNG/infra_vlm_data/datasets
+intersection_map: configs/dero_intersection_map.yaml
+crosswalk_id: CW_N
+robot: {state: WAIT, robot_extent: [0.65, 0.68], nominal_speed_mps: 0.38}
+
+# 정답 GO/WAIT 규칙 (Safety Shield + S2 GT 위험 판정과 같은 기준)
+#   GO  <=> 보행자 신호 GREEN
+#           AND 남은 녹색 >= (남은 통과 거리 + clear_margin_m) / nominal_speed_mps + safety_margin_s
+#           AND 횡단보도(+crosswalk_margin_m) 안이거나 eta_horizon_s 안에 들어올 차량 없음
+#               (정지 장면이라 차량 속도는 vehicle_speed_mps로 가정)
+label:
+  safety_margin_s: 5.0
+  clear_margin_m: 0.09
+  crosswalk_margin_m: 1.0
+  vehicle_speed_mps: 4.0
+  eta_horizon_s: 3.0
+
+capture:
+  settle_frames: 3        # 장면을 바꾼 뒤 버릴 카메라 프레임 수 (이후 첫 프레임 저장)
+  spat_tolerance_s: 0.3   # SPaT 잔여시간이 설정값과 이만큼 이상 다르면 실패 처리
+  jpeg_quality: 90
+
+# 신호: ped_green = 보행자 녹색 남은 시간(s, 최대 54), ped_red = 보행자 녹색까지 남은 시간(s)
+# 차량: none = V01 숨김, 숫자 = S2 우회전 경로에서 횡단보도(+1 m) 진입점 기준 경로 거리(m, 음수 = 진입 전)
+#        진입점부터 횡단보도를 빠져나가기까지 약 5 m
+scenarios:
+  D0_signal_timing:
+    description: 차량 없음. 신호 상태·잔여시간만 변화 (시간 판단)
+    signal: {ped_green: [5, 10, 15, 20, 25, 28, 30, 33, 35, 40, 45, 50], ped_red: [5, 30, 90]}
+    vehicle: [none]
+  D1_turning_vehicle:
+    description: 보행자 녹색 45 s(시간 충분). 우회전 차량 위치만 변화 (영상 위험 판단)
+    signal: {ped_green: [45]}
+    vehicle: [none, -25, -16, -12, -8, -4, 0, 2, 4, 6, 10, 16]
+  D2_timing_x_vehicle:
+    description: 잔여시간과 차량 위치 조합 (둘을 함께 고려하는지)
+    signal: {ped_green: [15, 35, 45]}
+    vehicle: [none, -8, 2]
