@@ -162,9 +162,36 @@ def _p8_get_ped_shader(stage, signal_name, color_name):
     return None
 
 
+def _p8_start_offset():
+    """Play(재시작) 후 첫 프레임의 신호 시간 시작점. TrafficSignals 프림의 signal:start_offset 속성:
+    음수면 매번 [0, 주기) 랜덤, 0 이상이면 그 시점 고정, 속성이 없으면 0 (phase 1부터).
+    고른 값은 debug:start_offset에 남겨 시험을 재현할 수 있게 한다."""
+    import random
+    cycle = PHASE_DURATION * len(PHASES)
+    offset = 0.0
+    try:
+        prim = omni.usd.get_context().get_stage().GetPrimAtPath(BASE)
+        attr = prim.GetAttribute("signal:start_offset") if prim.IsValid() else None
+        value = attr.Get() if attr and attr.IsValid() else None
+        if value is not None:
+            offset = random.uniform(0.0, cycle) if value < 0 else float(value) % cycle
+        if prim.IsValid():
+            dbg = prim.GetAttribute("debug:start_offset")
+            if not dbg.IsValid():
+                dbg = prim.CreateAttribute("debug:start_offset", Sdf.ValueTypeNames.Double)
+            dbg.Set(offset)
+    except Exception as e:
+        print(f"[phase8_traffic_light_phases] start_offset 읽기 실패, 0에서 시작: {e!r}")
+        offset = 0.0
+    phase = int(offset // PHASE_DURATION) + 1
+    print(f"[phase8_traffic_light_phases] start offset {offset:.1f}s (phase {phase}/4)")
+    return offset
+
+
 def _p8_reset_state():
     global _p8_elapsed, _p8_last_state, _p8_last_wall_time, _p8_last_spat_t
-    _p8_elapsed = 0.0
+    # 시작 시점은 Play 후 첫 compute에서 정한다 (Stop 중에 signal:start_offset을 바꿔도 반영되게)
+    _p8_elapsed = None
     _p8_last_state = None
     _p8_last_wall_time = None
     _p8_last_spat_t = None
@@ -200,6 +227,15 @@ def compute(db):
         dt = max(0.0, min(dt, 0.5))  # guard against huge/negative gaps (stall, or a Stop/Play reset) throwing the clock off
     _p8_last_wall_time = now
 
+    # signal:freeze=True면 신호 시간을 멈춘다 (시나리오에서 로봇 준비가 끝날 때까지 특정 시점에
+    # 고정해 두는 용도, 해제는 scenario_signal_trigger.arm_unfreeze_on_robot_move 등).
+    freeze_prim = omni.usd.get_context().get_stage().GetPrimAtPath(BASE)
+    freeze_attr = freeze_prim.GetAttribute("signal:freeze") if freeze_prim.IsValid() else None
+    if freeze_attr and freeze_attr.IsValid() and freeze_attr.Get():
+        dt = 0.0
+
+    if _p8_elapsed is None:
+        _p8_elapsed = _p8_start_offset()
     _p8_elapsed += dt
     cycle_len = PHASE_DURATION * len(PHASES)
     t = _p8_elapsed % cycle_len
@@ -233,8 +269,9 @@ def compute(db):
                 attr = debug_prim.CreateAttribute(attr_name, Sdf.ValueTypeNames.String)
             attr.Set(val)
 
-    if _p8_last_spat_t is None or not 0.0 <= _p8_elapsed - _p8_last_spat_t < SPAT_PERIOD:
-        _p8_last_spat_t = _p8_elapsed
+    # 발행 주기는 타임라인 시간 기준 (signal:freeze로 신호 시간이 멈춰 있어도 SPaT는 계속 나가게)
+    if _p8_last_spat_t is None or not 0.0 <= now - _p8_last_spat_t < SPAT_PERIOD:
+        _p8_last_spat_t = now
         pub, msg_type = _p8_spat_publisher()
         if pub is not None:
             import json

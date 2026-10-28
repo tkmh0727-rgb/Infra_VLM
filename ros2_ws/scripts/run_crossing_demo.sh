@@ -19,6 +19,10 @@ if [ "${1:-}" = "--no-viz" ]; then VIZ=0; shift; fi
 CM_ARGS=("$@")
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+# 교차로 의미 지도 (횡단보도·정지선·신호등, SLAM 지도 좌표). INTERSECTION_MAP=""이면 노드 기본값 사용
+INTERSECTION_MAP=${INTERSECTION_MAP-"$(cd "$SCRIPTS/../.." && pwd)/configs/dero_intersection_map.yaml"}
+# Nav2 설정: 차량이 지나간 자리를 비용지도에서 지우도록 고친 저장소 사본 (원본은 fast_lio_tools에 그대로)
+NAV2_PARAMS=${NAV2_PARAMS:-"$(cd "$SCRIPTS/../.." && pwd)/configs/nav2_isaacsim_crossing.yaml"}
 TOOLS=~/ros2_ws/src/fast_lio_tools
 LOG=${LOG_DIR:-/tmp/crossing_demo/$(date +%Y%m%d_%H%M%S)}
 mkdir -p "$LOG"
@@ -70,24 +74,42 @@ wait_for t2_fastlio "Initialize the map kdtree" 300
 start t3_map ros2 run nav2_map_server map_server --ros-args \
     -p yaml_filename:=$TOOLS/2Dmap_data/isaacsim_map1.yaml -p use_sim_time:=true
 sleep 3
-ros2 lifecycle set /map_server configure > /dev/null && ros2 lifecycle set /map_server activate > /dev/null
-echo "[demo] map_server: $(ros2 lifecycle get /map_server)"
+# lifecycle 서비스 응답이 가끔 유실돼 `ros2 lifecycle set`이 무한 대기하므로(2026-10-17),
+# 시간 제한을 두고 상태를 확인하며 재시도한다.
+lifecycle_to() {  # lifecycle_to <transition> <도달할 상태>
+    local i
+    for i in 1 2 3 4 5; do
+        timeout 15 ros2 lifecycle set /map_server "$1" > /dev/null 2>&1
+        case "$(timeout 10 ros2 lifecycle get /map_server 2>/dev/null)" in
+            "$2"*|active*) return 0 ;;
+        esac
+        sleep 2
+    done
+    echo "[demo] map_server $1 실패. 로그 확인: $LOG/t3_map.log"
+    exit 1
+}
+lifecycle_to configure inactive
+lifecycle_to activate active
+echo "[demo] map_server: $(timeout 10 ros2 lifecycle get /map_server)"
 
 start t4_tf bash -c "cd $TOOLS && exec /usr/bin/python3 -u tf_relay_isaacsim.py"
 wait_for t4_tf "선택:" 300
 grep "선택:" "$LOG/t4_tf.log" | sed 's/^.*선택:/[demo] 지도 정렬 선택:/'
 
 start t5_nav2 ros2 launch nav2_bringup navigation_launch.py use_sim_time:=true \
-    params_file:=$TOOLS/nav2_cmd_vel_remap_isaacsim.yaml
+    params_file:="$NAV2_PARAMS"
 wait_for t5_nav2 "Managed nodes are active" 300
 
-start t6_signal /usr/bin/python3 -u "$SCRIPTS/ped_signal_detector.py"
+start t6_signal /usr/bin/python3 -u "$SCRIPTS/ped_signal_detector.py" --ros-args \
+    -p intersection_map:="$INTERSECTION_MAP"
 
 if [ $VIZ -eq 1 ]; then
     start viz_camera ros2 run rqt_image_view rqt_image_view /crossing_signal/debug_image
     start viz_rviz rviz2 -d $TOOLS/nav2_isaacsim.rviz --ros-args -p use_sim_time:=true
 fi
 
-start t7_crossing /usr/bin/python3 -u "$SCRIPTS/crossing_manager.py" --ros-args -p use_sim_time:=true "${CM_ARGS[@]}"
+start t7_crossing /usr/bin/python3 -u "$SCRIPTS/crossing_manager.py" --ros-args -p use_sim_time:=true \
+    -p intersection_map:="$INTERSECTION_MAP" "${CM_ARGS[@]}"
 echo "[demo] 준비 완료. 횡단 판단 로그 (Ctrl+C로 전체 종료):"
-tail -n +1 -f "$LOG/t7_crossing.log"
+# 로그 파일이 생기기 전에 tail이 열면 실패하고 스크립트가 끝나 스택 전체가 종료되므로 -F(재시도)
+tail -n +1 -F "$LOG/t7_crossing.log" 2>/dev/null

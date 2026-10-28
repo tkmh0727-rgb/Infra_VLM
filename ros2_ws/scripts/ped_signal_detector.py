@@ -62,6 +62,10 @@ class PedSignalDetector(Node):
         self.declare_parameter("camera_offset", [0.607, 0.06, 0.505])
         self.declare_parameter("roi_scale", 1.6)
         self.declare_parameter("roi_margin_px", 20)
+        # 의미 지도(configs/dero_intersection_map.yaml)를 주면 신호등 위치/크기를 거기서 읽는다
+        self.declare_parameter("intersection_map", "")
+        self.declare_parameter("crosswalk_id", "CW_N")
+        self.load_intersection_map()
         self.declare_parameter("min_saturation", 90)
         self.declare_parameter("min_value", 160)       # 꺼진 초록 패널(V<100) 제외용
         self.declare_parameter("min_blob_area", 25)    # px
@@ -85,6 +89,23 @@ class PedSignalDetector(Node):
         self.candidate = None
         self.candidate_count = 0
         self.get_logger().info(f"subscribing {topic}")
+
+    def load_intersection_map(self):
+        path = self.get_parameter("intersection_map").value
+        if not path:
+            return
+        import os
+        import yaml
+        from rclpy.parameter import Parameter
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            m = yaml.safe_load(f)
+        head = m["signal_heads"][m["crosswalks"][self.get_parameter("crosswalk_id").value]["signal"]]
+        self.set_parameters([
+            Parameter("signal_frame", value=m.get("frame", "map")),
+            Parameter("signal_center", value=[float(v) for v in head["center"]]),
+            Parameter("signal_half_size", value=[float(v) for v in head["half_size"]]),
+        ])
+        self.get_logger().info(f"의미 지도 {path}: 신호등 {head['center']}")
 
     def on_camera_info(self, msg):
         self.K = (msg.k[0], msg.k[4], msg.k[2], msg.k[5])
@@ -121,7 +142,7 @@ class PedSignalDetector(Node):
         y0, y1 = int(max(0, vc - hh)), int(min(height, vc + hh))
         if x1 - x0 < 4 or y1 - y0 < 4:
             return "out"
-        return (x0, y0, x1, y1), float(np.linalg.norm(R @ c + t - np.array(self.get_parameter("camera_offset").value)))
+        return (x0, y0, x1, y1)
 
     def find_blob(self, mask):
         """세로로 긴 가장 큰 블롭의 (area, x, y, w, h). 없으면 None."""
@@ -183,14 +204,14 @@ class PedSignalDetector(Node):
             img = img[..., ::-1]
         img = np.ascontiguousarray(img)
 
-        roi_src, dist = "fixed", None
+        roi_src = "fixed"
         box = tuple(self.get_parameter("search_roi").value)
         if self.get_parameter("roi_mode").value == "projected":
             proj = self.projected_roi(img.shape[1], img.shape[0])
             if proj == "out":
                 roi_src, box = "out_of_view", None
             elif proj is not None:
-                roi_src, (box, dist) = "projected", proj
+                roi_src, box = "projected", proj
             else:
                 roi_src = "fixed(no_tf)"
 
@@ -202,9 +223,8 @@ class PedSignalDetector(Node):
         self.debounce(label)
 
         self.pub_state.publish(String(data=self.state))
-        dist_s = f" dist={dist:.1f}m" if dist is not None else ""
         self.pub_raw.publish(String(
-            data=f"{label} red_px={red_area} green_px={green_area} roi={roi_src}{dist_s}"))
+            data=f"{label} red_px={red_area} green_px={green_area} roi={roi_src}"))
 
         if self.get_parameter("publish_debug_image").value and self.pub_dbg.get_subscription_count() > 0:
             dbg = img.copy()
@@ -213,7 +233,7 @@ class PedSignalDetector(Node):
             if blob is not None:
                 _, bx, by, bw, bh = blob
                 cv2.rectangle(dbg, (x0 + bx - 2, y0 + by - 2), (x0 + bx + bw + 2, y0 + by + bh + 2), color, 2)
-            cv2.putText(dbg, f"{self.state} ({label}) roi={roi_src}{dist_s}", (10, 30),
+            cv2.putText(dbg, f"{self.state} ({label}) roi={roi_src}", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
             out = Image()
             out.header = msg.header

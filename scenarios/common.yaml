@@ -1,0 +1,42 @@
+# 모든 시나리오 공통값. 장면(USD)은 하나만 쓰고, 시나리오별 차이는 scenarios/<시나리오>.yaml에 둔다.
+# 예전 단계(다른 로봇·장면)의 시나리오는 experiments/에 있고 이 실행기와는 무관하다.
+
+stage: ~/Desktop/dero_test_nav2.usd
+intersection_map: configs/dero_intersection_map.yaml   # 저장소 루트 기준 경로
+crosswalk_id: CW_N
+
+isaac:
+  host: localhost
+  port: 8766                     # isaac.sim.mcp_extension 소켓
+  scripts_dir: isaac_sim/scripts
+  launcher: scenarios/launch_isaac.sh
+  # Isaac이 응답하지 않으면 (Stop 직후 간헐적으로 메인 스레드가 멈춤, 2026-10-27/28) 실행기가
+  # SIGUSR1로 Python 스택을 남기고 강제 종료 후 다시 띄운다. 스택과 Isaac 로그는 여기에 저장.
+  logs_dir: /media/tupa/SAMSUNG/infra_vlm_data/isaac_logs
+  health_timeout_s: 30
+
+robot:
+  # /World/Delivery_Robot 루트의 기본 시작 자세 (Isaac world). 시작 위치 흔들림은 여기에 더한다.
+  root_prim: /World/Delivery_Robot
+  nominal_start: {x: 7.072122097015381, y: 6.0653228759765625, z: 0.25, yaw_deg: 180.0}
+
+signal:
+  cycle_s: 216.0                 # phase8: 4 phase x (녹색 50 + 황색 4)
+  ped_green_start_s: 162.0       # phase 4 시작 = 보행자 녹색
+  ped_green_end_s: 216.0
+
+data:
+  # 시험 결과·영상은 용량이 커서 외장 드라이브에 둔다 (내부 SSD 여유 약 45 GB).
+  # 드라이브가 없으면 실행기가 시작 전에 멈춘다.
+  results_root: /media/tupa/SAMSUNG/infra_vlm_data/runs
+
+ros:
+  launcher: ros2_ws/scripts/run_crossing_demo.sh
+  stack_ready_timeout_s: 600     # 실제 시간
+
+sim_eval:
+  # 평가 전용 (로봇은 모름): Isaac world -> 로봇 SLAM 지도(map) 변환. 정답 위치를 map으로 옮길 때 쓴다.
+  # map = Rz(yaw_deg) * (world - world_ref) + map_ref   (로봇 시작 base_footprint 기준으로 맞춘 값)
+  world_ref: [5.996, 6.065]
+  map_ref: [0.73, 0.0]
+  yaw_deg: 180.0

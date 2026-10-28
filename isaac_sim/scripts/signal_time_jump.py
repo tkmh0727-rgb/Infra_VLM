@@ -25,7 +25,7 @@ def jump_signal_time(t):
     if fn is None:
         raise RuntimeError("phase8 신호 컨트롤러를 찾지 못함 (Play 중인지, 그래프가 로드됐는지 확인)")
     g = fn.__globals__
-    before = g["_p8_elapsed"]
+    before = g["_p8_elapsed"] or 0.0  # None = Play 직후 아직 시작 시점 미정
     g["_p8_elapsed"] = float(t)
     print(f"[signal_time_jump] elapsed {before:.1f} -> {t:.1f}")
     return before

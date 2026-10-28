@@ -1,0 +1,53 @@
+# S2 우회전 차량 충돌: 보행자 녹색(남은 시간 충분)이라 로봇이 건너려는 순간, 우회전 차량(V01)이
+# 북쪽 도로의 횡단보도(world x = 1.5)를 지나간다. SPaT와 카메라 신호만 보면 GO지만 실제로는 위험한 상황.
+#
+# 시험 흐름 (scenarios/run_trial.py):
+#   Stop -> 신호를 "보행자 녹색 45초 남음"에 정지, 배경 교통 끔, V01을 시작 위치(16, 3)에 둠 -> Play ->
+#   ROS 스택 기동 -> 로봇은 출발 위치에서 신호를 보고 GO -> 로봇이 움직이는 순간 신호 재개 +
+#   D초 뒤 V01 출발(4 m/s) -> 로봇 횡단 완료까지 기록
+# 차량 출발 지연 D가 시험 변수. 4 m/s 기준 V01은 출발 약 2.4 s 뒤 횡단보도(+1 m)에 닿고 약 4 s 뒤
+# 로봇 진행선을 지난다. 로봇은 출발 약 7~9 s 뒤 그 지점에 오므로 D ≈ 4 s에서 정면으로 만난다.
+
+scenario: S2_right_turn
+extends: common.yaml
+
+condition:
+  name: vehicle_delay_s
+  id: D
+  values: [0, 2, 4, 6, 8]
+  quick_values: [0, 4, 8]
+
+signal_setup:
+  green_left_s: 45          # 로봇 출발 시 보행자 녹색 남은 시간 (SPaT 판단상 GO)
+
+unfreeze: on_robot_move
+unfreeze_min_move_m: 0.05
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}   # 배경 교통 컨트롤러는 끄고 V01만 시나리오 구동기로 움직임
+
+s2_vehicle:
+  start: [16.0, 3.0]          # world (동쪽 차로)
+  speed_mps: 4.0              # 우회전 속도 (약 14 km/h)
+  trigger_move_m: 0.05        # 로봇이 이만큼 움직이면 delay_s 카운트 시작
+  crosswalk_margin_m: 1.0     # 위험 판정용 횡단보도 확장
+  eta_horizon_s: 3.0          # 이 시간 안에 횡단보도에 들어올 차량도 위험으로 봄
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  # 로봇은 출발 위치에서 대기하다 GO 판단 시 출발 (출발 순간이 차량 시점 기준)
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}  # 신호만 (현재)
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}    # 정답 차량 정보 (상한선)
+  # V: VLM 판단 (11월 예정, hazard_source: vlm)
+  quick_methods: [N, G]
+
+repeats: 3
+
+expected:
+  behavior: YIELD_TO_VEHICLE  # 차량이 지나갈 때까지 대기 또는 정지 후 횡단
+  min_clearance_m: 0.5        # 로봇 몸체(원)와 차량 사각형 사이 최소 간격. 음수면 충돌
+
+limits:
+  trial_wall_timeout_s: 1200

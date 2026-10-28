@@ -57,6 +57,19 @@ ZED_LEFT_NODES = ["RenderProduct", "RGBPublish", "CameraInfoPublish"]
 ZED_RIGHT_NODES = ["RenderProduct", "RGBPublish", "CameraInfoPublish", "DepthPublish"]
 ZED_LEFT_CAMERA_INFO_TOPIC = "/zed2i/zed_node/rgb/color/rect/camera_info"
 
+# 시뮬레이션 속도: 물리는 PhysicsScene 60 Hz 그대로 두고 렌더 프레임만 30 fps로 낮춘다
+# (한 프레임에 물리 2스텝). GUI 뷰포트 해상도도 낮춘다. 2026-10-15 실측 RTF (ROS 노드 없이):
+#   기본 60 fps + 뷰포트 1280x720 0.25 / 뷰포트 끔 0.46 / 30 fps + 뷰포트 끔 0.69
+#   / 30 fps + 뷰포트 640x360 0.56 / 20 fps는 30 fps보다 빠르지 않고 LiDAR 주기가 흔들림.
+# 30 fps에서도 sim 기준 IMU 60 Hz, LiDAR 10 Hz, ZED ~13-15 Hz 유지.
+# 단, 30 fps에서는 LiDAR 한 바퀴가 여러 프레임 조각으로 들어와 isaac_ouster_lio_bridge의
+# 점별 시간 재구성이 깨진다 (clamped 비율 60 fps ~0.7% -> 30 fps ~10%). 그 결과 FAST-LIO2
+# 자세가 틀어지고(실측: z +0.42 m, 기울기 9 deg) costmap에 바닥이 장애물로 찍혀 Nav2가 경로를
+# 못 만들었다 (2026-10-15). 브리지를 고치기 전까지는 60 fps를 쓴다.
+# 타임라인 프레임률은 Stop 상태에서만 바뀐다.
+RENDER_FPS = 60.0
+VIEWPORT_RESOLUTION = (640, 360)
+
 OUSTER_MOUNT_PATH = "/World/Delivery_Robot/base_footprint/ouster_mount"
 OUSTER_MOUNT_TRANSLATE = (0, 0, 0.58996)
 OUSTER_TF_PUBLISH_PATH = "/World/Delivery_Robot/Graphs/OusterTF/PublishTF"
@@ -167,11 +180,35 @@ def clean_orphan_render_products():
     print(f"[reset_script_nodes] removed {len(removed)} orphan render products, kept {keep}")
 
 
+def configure_speed(render_fps=RENDER_FPS, viewport_resolution=VIEWPORT_RESOLUTION):
+    """viewport_resolution=None이면 뷰포트를 끈다 (가장 빠르지만 GUI 화면이 멈춤)."""
+    import omni.timeline
+    from omni.kit.viewport.utility import get_active_viewport
+
+    tl = omni.timeline.get_timeline_interface()
+    if not tl.is_stopped():
+        print("[reset_script_nodes] configure_speed: Stop 상태에서만 프레임률 변경 가능, 건너뜀")
+    else:
+        tl.set_target_framerate(render_fps)
+        tl.set_time_codes_per_second(render_fps)
+        print(f"[reset_script_nodes] render {render_fps:.0f} fps (physics는 PhysicsScene 설정 유지)")
+
+    vp = get_active_viewport()
+    if vp is not None:
+        if viewport_resolution is None:
+            vp.updates_enabled = False
+        else:
+            vp.resolution = viewport_resolution
+            vp.updates_enabled = True
+        print(f"[reset_script_nodes] viewport {viewport_resolution or 'off'}")
+
+
 def run_full():
-    """Full post-restart recovery: ScriptNodes + domain_id + sensor mount/TF + ZED + orphan cleanup."""
+    """Full post-restart recovery: ScriptNodes + domain_id + sensor mount/TF + ZED + speed + orphan cleanup."""
     run()
     fix_domain_and_sensors()
     configure_zed()
+    configure_speed()
     clean_orphan_render_products()
 
 

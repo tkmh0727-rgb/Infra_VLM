@@ -10,6 +10,14 @@
   spat_only   SPaT 조건만 본다.
   vision_only 카메라만 본다. 남은 시간을 모르므로 녹색 시작(RED->GREEN 전환)을 직접 봤고
               녹색 시작 후 max_green_age_s 이내일 때만 GO.
+  vlm         VLM이 교차로 영상 + SPaT context + 로봇 context를 함께 보고 낸 GO/WAIT(/infra/vlm/decision,
+              vlm_decision_node.py)를 따른다. 실행 전에 Safety Shield가 VLM과 독립적으로 재검사한다:
+              VLM 판단이 최신인지(영상 시각 기준 vlm_max_age_s), SPaT 녹색인지, 남은 녹색이
+              남은 횡단 거리 / nominal_speed_mps + safety_margin_s 이상인지 (shield_enabled).
+              VLM 응답마다 VLM 원래 판단 / Shield 결과 / 최종 판단을 /crossing_manager/vlm_log와
+              로그 "[VLM] ..." 줄로 따로 남긴다.
+  vision_naive 비교용 기준(baseline). 카메라 GREEN이 green_hold_s 유지되면 남은 시간과 상관없이
+              GO. S1(잔여시간 딜레마)에서 녹색 끝 무렵 진입해 횡단 중 빨간불을 맞는 기존 방식.
 
 시작 방식 (start_mode):
   goal_first    (기본) 시작하자마자 움직인다. GO가 아니면 정지선(stop_line)을 Nav2 목표로 줘서
@@ -24,9 +32,28 @@
   HOLD     : 정지선에서 GO 조건을 기다림.
   CROSSING : 최종 목표로 이동 중. 횡단보도 진입 전(map x < commit_x)에 카메라 RED,
              또는 SPaT 보행자 신호가 GREEN이 아니게 되면 goal을 취소하고 HOLD로.
-             진입 후에는 신호가 바뀌어도 끝까지 건넌다 (가까워지면 신호등이 화각 밖으로 나가
-             카메라가 UNKNOWN이 되기도 함).
-  DONE     : 횡단 완료.
+             진입 후에는 멈추지 않는다 (횡단보도 한가운데 정지가 가장 위험).
+  CLEARING : 진입 후 빨간불(카메라 RED, 또는 SPaT가 GREEN 아님)이거나, SPaT상 남은 녹색이
+             (clear_x - x) / 현재 속도 + clear_margin_s보다 짧은 상태 (clear_on_red). 멈추거나
+             되돌아가지 않고 Nav2 목표를 그대로 유지해 계속 건넌다 (경로 추종·장애물 회피 유지).
+             Nav2는 직선 구간에서 이미 최고 속도(0.8 m/s) 근처로 달리므로 따로 속도를 올리지 않는다.
+             (2026-10-28 이전에는 Nav2를 끄고 0.8 m/s로 직접 직진했는데, 장애물 회피가 없어 차량과
+             충돌하고 방향 보정이 약해 연석에 걸려서 바꿨다.) 카메라만 쓰는 모드는 카메라 RED에만 반응.
+  YIELD    : 횡단 중 진행 방향 앞에 차량이 있어 멈춘 상태 (hazard_source가 none이 아닐 때). 차량이
+             지나가면 다시 CROSSING. 횡단보도 한가운데 정지는 신호 때문에는 하지 않고, 차량 때문에만 한다.
+  DONE     : 횡단 완료. 로그에 "빨간불 아래 횡단보도 체류 시간"(SPaT 기준)을 남긴다.
+
+차량 위험 정보 (hazard_source):
+  none (기본) 차량 정보를 쓰지 않음 (Nav2 비용지도의 LiDAR 장애물만)
+  gt          인프라 정답 위험 정보 /infra/gt/hazard (시뮬레이션 상한선 비교용)
+  vlm         (예정) 교차로 카메라 VLM 판단 결과
+  출발 전·진입 전: crosswalk_conflict(차량이 횡단보도 안이거나 eta_horizon 안에 진입)면 대기/취소.
+  횡단 중: 차량 중심이 로봇 앞 yield_distance_m 이내, 옆 yield_lateral_m 이내면 YIELD.
+
+교차로 정보: intersection_map 파라미터로 의미 지도(configs/dero_intersection_map.yaml)를 주면
+  횡단보도 범위, 정지선, 목표, 볼 신호를 거기서 읽고 진입 기준선/이탈 지점을 로봇 크기로 계산한다
+  (commit_x = 횡단보도 시작 - 로봇 앞 길이 - commit_margin_m, clear_x = 끝 + 뒤 길이 + clear_margin_m).
+  주지 않으면 아래 파라미터 기본값을 그대로 쓴다.
 
 출력: /crossing_manager/status (std_msgs/String, 상태 + 판단 근거)
 실행 (ROS_DOMAIN_ID=42):
@@ -35,13 +62,18 @@
 
 import json
 import math
+import os
+
+import yaml
 
 import rclpy
+import rclpy.parameter
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.time import Time
+from geometry_msgs.msg import Twist
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
@@ -57,8 +89,11 @@ class CrossingManager(Node):
         # Nav2 도착 허용오차 0.7 m 때문에 이보다 조금 앞에서 멈출 수 있다(안전한 쪽).
         self.declare_parameter("stop_line", [2.3, 0.0, 0.0])
         self.declare_parameter("start_mode", "goal_first")  # goal_first | wait_at_start
-        self.declare_parameter("commit_x", 3.4)            # 이 x를 넘으면 신호가 바뀌어도 계속
-        self.declare_parameter("decision_mode", "fusion")  # fusion | spat_only | vision_only
+        # 이 x를 넘으면 신호가 바뀌어도 계속 건넌다. 2.9 = 로봇 앞부분(base 앞 0.65 m)이 횡단보도
+        # (map x 3.63)에 닿는 위치. 이보다 뒤에서 취소하면 로봇 전체가 보도 위에 멈춘다
+        # (예전 값 3.4는 앞부분이 횡단보도에 걸친 채 멈출 수 있었음).
+        self.declare_parameter("commit_x", 2.9)
+        self.declare_parameter("decision_mode", "fusion")  # fusion | spat_only | vision_only | vision_naive
         self.declare_parameter("spat_signal", "Pedestrian_South")
         self.declare_parameter("spat_timeout_s", 1.0)
         # Nav2 횡단 실측 약 20~25 s (출발~x 9.7). 목표를 11.7로 옮겨 거리가 늘어난 만큼 보탬.
@@ -68,14 +103,44 @@ class CrossingManager(Node):
         self.declare_parameter("max_green_age_s", 20.0)    # vision_only 전용
         self.declare_parameter("map_frame", "map")
         self.declare_parameter("base_frame", "base_footprint")
+        # 진입 후 신호 대응. clear_x = 로봇 뒷부분(base 뒤 0.68 m)이 횡단보도 끝(map x 9.83)을
+        # 벗어나는 위치. 필요 시간은 현재 속도(위치 변화로 추정, 하한 min_speed_est)로 계산.
+        self.declare_parameter("clear_on_red", True)
+        self.declare_parameter("clear_x", 10.6)
+        self.declare_parameter("min_speed_est", 0.2)
+        self.declare_parameter("clear_margin_s", 2.0)
+        self.declare_parameter("crosswalk_x", [3.63, 9.83])     # map x 범위 (체류 시간 계산용)
+        self.declare_parameter("robot_extent", [0.65, 0.68])    # base 기준 앞, 뒤 길이
+        self.declare_parameter("vlm_topic", "/infra/vlm/decision")
+        self.declare_parameter("vlm_max_age_s", 3.0)         # VLM 입력 영상이 이보다 오래됐으면 무시 (ROS 시계)
+        self.declare_parameter("shield_enabled", True)
+        self.declare_parameter("nominal_speed_mps", 0.38)    # Shield의 필요 시간 계산 (VLM context와 같은 값)
+        self.declare_parameter("hazard_source", "none")      # none | gt | vlm
+        self.declare_parameter("hazard_topic", "/infra/gt/hazard")
+        self.declare_parameter("hazard_timeout_s", 1.0)
+        self.declare_parameter("yield_distance_m", 3.5)     # 로봇 기준점 앞쪽 거리 (로봇 앞 0.65 + 차량 반폭 + 여유)
+        self.declare_parameter("yield_lateral_m", 2.5)     # 차량이 옆 차로(약 3 m)를 지날 때는 양보하지 않음
+        self.declare_parameter("intersection_map", "")
+        self.declare_parameter("crosswalk_id", "CW_N")
+        self.declare_parameter("commit_margin_m", 0.08)
+        self.declare_parameter("clear_margin_m", 0.09)
+        self.load_intersection_map()
 
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.create_subscription(String, "/crossing_signal/state", self.on_camera, 10)
         self.create_subscription(String, "/infra/spat", self.on_spat, 10)
+        self.hazard = None            # (msg dict, 수신 시각)
+        self.vlm = None               # 최신 VLM 판단 + Shield 평가 dict
+        self.pub_vlm_log = self.create_publisher(String, "/crossing_manager/vlm_log", 10)
+        self.create_subscription(String, self.get_parameter("vlm_topic").value, self.on_vlm, 10)
+        if self.get_parameter("hazard_source").value != "none":
+            self.create_subscription(String, self.get_parameter("hazard_topic").value, self.on_hazard, 10)
         self.pub_status = self.create_publisher(String, "/crossing_manager/status", 10)
+        self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
         self.create_timer(0.2, self.tick)
+        self.create_timer(0.05, self.clearing_tick)
 
         self.state = "WAIT"
         self.cam = "UNKNOWN"
@@ -86,9 +151,40 @@ class CrossingManager(Node):
         self.goal_kind = None         # "stop_line" | "goal"
         self.last_reason = None
         self.goal_sent_at = None
+        self.cleared = False          # 빨리 건너기를 이미 했는지
+        self.yield_since = None
+        self.speed_est = 0.0
+        self.last_x = None
+        self.clear_started_at = None
+        self.red_exposure_s = 0.0     # 빨간불(SPaT 기준) 동안 로봇 몸체가 횡단보도 위에 있던 시간
+        self.last_tick_t = None
         self.get_logger().info(
             f"WAIT (decision={self.get_parameter('decision_mode').value}, "
             f"start={self.get_parameter('start_mode').value})")
+
+    def load_intersection_map(self):
+        """의미 지도가 있으면 횡단보도 관련 파라미터를 지도 값으로 덮어쓴다."""
+        path = self.get_parameter("intersection_map").value
+        if not path:
+            self.get_logger().info("의미 지도 없음: 파라미터 기본값 사용")
+            return
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            m = yaml.safe_load(f)
+        cw = m["crosswalks"][self.get_parameter("crosswalk_id").value]
+        x0, x1 = cw["x_range"]
+        front, rear = self.get_parameter("robot_extent").value
+        derived = {
+            "crosswalk_x": [float(x0), float(x1)],
+            "stop_line": [float(v) for v in cw["approach"]["stop_pose"]],
+            "goal": [float(v) for v in cw["exit"]["goal_pose"]],
+            "spat_signal": cw["signal"],
+            "commit_x": x0 - front - self.get_parameter("commit_margin_m").value,
+            "clear_x": x1 + rear + self.get_parameter("clear_margin_m").value,
+        }
+        self.set_parameters([rclpy.parameter.Parameter(k, value=v) for k, v in derived.items()])
+        self.get_logger().info(
+            f"의미 지도 {path} ({cw['signal']}): 횡단보도 x[{x0}, {x1}], "
+            f"진입 기준선 {derived['commit_x']:.2f}, 이탈 {derived['clear_x']:.2f}")
 
     def now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -97,13 +193,25 @@ class CrossingManager(Node):
         self.get_logger().info(f"{self.state} -> {state}: {why}")
         self.state = state
 
-    def robot_x(self):
+    def robot_pose(self):
+        """(x, y, yaw) map 기준, 없으면 None."""
         try:
             tf = self.tf_buffer.lookup_transform(
                 self.get_parameter("map_frame").value, self.get_parameter("base_frame").value, Time())
-            return tf.transform.translation.x
         except Exception:
             return None
+        t, q = tf.transform.translation, tf.transform.rotation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        return t.x, t.y, yaw
+
+    def robot_x(self):
+        pose = self.robot_pose()
+        return pose[0] if pose is not None else None
+
+    def on_crosswalk(self, x):
+        x0, x1 = self.get_parameter("crosswalk_x").value
+        front, rear = self.get_parameter("robot_extent").value
+        return x is not None and x + front > x0 and x - rear < x1
 
     def on_camera(self, msg):
         if msg.data == "GREEN" and self.cam != "GREEN":
@@ -118,6 +226,93 @@ class CrossingManager(Node):
         sig = json.loads(msg.data)["signals"].get(self.get_parameter("spat_signal").value)
         if sig is not None:
             self.spat = (sig["state"], float(sig["remaining"]), self.now_s())
+
+    def shield_check(self, x):
+        """VLM과 독립적인 안전 재검사. (통과 여부, 사유 목록)"""
+        reasons = []
+        spat = self.spat_now()
+        if spat is None:
+            reasons.append("SPaT 없음")
+        else:
+            state, remaining = spat
+            if state != "GREEN":
+                reasons.append(f"SPaT {state}")
+            elif x is not None:
+                need = (self.get_parameter("clear_x").value - x) / self.get_parameter("nominal_speed_mps").value \
+                    + self.get_parameter("safety_margin_s").value
+                if remaining < need:
+                    reasons.append(f"남은 녹색 {remaining:.1f}s < 필요 {need:.1f}s")
+        return (not reasons), reasons
+
+    def on_vlm(self, msg):
+        d = json.loads(msg.data)
+        x = self.robot_x()
+        age = self.now_s() - (d.get("timing", {}).get("image_stamp_s") or 0.0)
+        ok, reasons = self.shield_check(x)
+        vlm_dec = d.get("decision")
+        if not self.get_parameter("shield_enabled").value:
+            final = "GO" if vlm_dec == "GO" else "WAIT"
+            shield = "OFF"
+        else:
+            final = "GO" if (vlm_dec == "GO" and ok) else "WAIT"
+            shield = "OK" if ok else "BLOCK"
+        if age > self.get_parameter("vlm_max_age_s").value:
+            final, shield = "WAIT", shield + "+STALE"
+        self.vlm = {"seq": d.get("seq"), "vlm_decision": vlm_dec, "final": final, "shield": shield,
+                    "shield_reasons": reasons, "image_age_s": round(age, 2), "received_s": self.now_s(),
+                    "include_spat": d.get("include_spat"), "reasoning": d.get("reasoning"),
+                    "risk_factors": d.get("risk_factors"), "latency_wall_s": d.get("timing", {}).get("latency_wall_s")}
+        log = dict(self.vlm, robot_x=None if x is None else round(x, 2), state=self.state,
+                   spat=self.spat_now())
+        self.pub_vlm_log.publish(String(data=json.dumps(log, ensure_ascii=False)))
+        if self.get_parameter("decision_mode").value == "vlm":
+            self.get_logger().info(
+                f"[VLM] seq={d.get('seq')} vlm={vlm_dec} shield={shield} final={final} "
+                f"x={log['robot_x']} spat={log['spat']} age={age:.1f}s "
+                f"reasons={reasons} | {str(d.get('reasoning'))[:120]}")
+
+    def vlm_go(self):
+        """decision_mode vlm: (GO 여부, 근거). 최신 VLM 판단의 최종(Shield 후) 결과."""
+        v = self.vlm
+        if v is None:
+            return False, "VLM 판단 없음"
+        if self.now_s() - v["received_s"] > self.get_parameter("vlm_max_age_s").value + 5.0:
+            return False, f"VLM 판단 끊김 (seq {v['seq']})"
+        if v["final"] == "GO":
+            return True, f"VLM GO (seq {v['seq']}, Shield {v['shield']})"
+        why = v["shield_reasons"] if v["vlm_decision"] == "GO" else v["reasoning"]
+        return False, f"VLM {v['vlm_decision']} -> 최종 WAIT (Shield {v['shield']}): {str(why)[:80]}"
+
+    def on_hazard(self, msg):
+        self.hazard = (json.loads(msg.data), self.now_s())
+
+    def hazard_now(self):
+        """최신 위험 정보 dict, 끊겼거나 안 쓰면 None."""
+        if self.get_parameter("hazard_source").value == "none" or self.hazard is None:
+            return None
+        h, stamp = self.hazard
+        return h if self.now_s() - stamp <= self.get_parameter("hazard_timeout_s").value else None
+
+    def crosswalk_hazard_reason(self):
+        h = self.hazard_now()
+        if h is None or not h.get("crosswalk_conflict"):
+            return None
+        v = h["vehicles"][0] if h.get("vehicles") else {}
+        where = "횡단보도 안" if v.get("in_crosswalk") else f"{v.get('eta_crosswalk_s')}s 후 진입"
+        return f"차량 {v.get('id', '?')} {where}"
+
+    def vehicle_ahead(self, pose):
+        """횡단 중 진행 방향 앞에 있는 차량 (id, 앞쪽 거리) 또는 None."""
+        h = self.hazard_now()
+        if h is None or pose is None:
+            return None
+        x, y, _ = pose
+        for v in h.get("vehicles", []):
+            ahead, lateral = v["x"] - x, abs(v["y"] - y)
+            if 0.0 <= ahead <= self.get_parameter("yield_distance_m").value \
+                    and lateral <= self.get_parameter("yield_lateral_m").value:
+                return v["id"], ahead
+        return None
 
     def spat_now(self):
         """(state, 지금 기준 남은 시간) 또는 SPaT가 끊겼으면 None."""
@@ -137,8 +332,22 @@ class CrossingManager(Node):
     def go_decision(self):
         """(GO 여부, 근거)"""
         mode = self.get_parameter("decision_mode").value
+        if mode == "vlm":
+            return self.vlm_go()
+        hz = self.crosswalk_hazard_reason()
+        if hz is not None:
+            return False, f"위험: {hz}"
+        if mode == "vision_naive":
+            held = self.cam_green_held()
+            if held is None:
+                return False, f"[naive] 카메라 {self.cam}"
+            if held < self.get_parameter("green_hold_s").value:
+                return False, f"[naive] 카메라 GREEN 확인 중 ({held:.1f}s)"
+            spat = self.spat_now()
+            note = f", 참고: SPaT 남은 {spat[1]:.1f}s" if spat is not None and spat[0] == "GREEN" else ""
+            return True, f"[naive] 카메라 GREEN {held:.1f}s{note}"
         spat = self.spat_now()
-        if mode != "vision_only" and spat is not None:
+        if mode not in ("vision_only",) and spat is not None:
             state, remaining = spat
             required = self.get_parameter("crossing_time_s").value + \
                 self.get_parameter("safety_margin_s").value
@@ -173,14 +382,57 @@ class CrossingManager(Node):
             return None
         if self.cam == "RED":
             return f"진입 전(x={x:.2f}) 카메라 RED"
+        hz = self.crosswalk_hazard_reason()
+        if hz is not None:
+            return f"진입 전(x={x:.2f}) {hz}"
+        if self.get_parameter("decision_mode").value == "vlm" and self.vlm is not None \
+                and self.vlm["final"] == "WAIT" and self.vlm["received_s"] > self.goal_sent_at:
+            return f"진입 전(x={x:.2f}) VLM 최종 WAIT (seq {self.vlm['seq']})"
         spat = self.spat_now()
-        if self.get_parameter("decision_mode").value != "vision_only" and spat is not None \
-                and spat[0] != "GREEN":
+        if self.get_parameter("decision_mode").value not in ("vision_only", "vision_naive") \
+                and spat is not None and spat[0] != "GREEN":
             return f"진입 전(x={x:.2f}) SPaT {spat[0]}"
         return None
 
+    def clear_reason(self, x):
+        """진입 후 빨리 건너야 하면 사유, 아니면 None."""
+        if not self.get_parameter("clear_on_red").value or self.cleared or x is None:
+            return None
+        if x < self.get_parameter("commit_x").value or x >= self.get_parameter("clear_x").value:
+            return None
+        if self.cam == "RED":
+            return f"진입 후(x={x:.2f}) 카메라 RED"
+        if self.get_parameter("decision_mode").value in ("vision_only", "vision_naive"):
+            return None
+        spat = self.spat_now()
+        if spat is None:
+            return None
+        if spat[0] != "GREEN":
+            return f"진입 후(x={x:.2f}) SPaT {spat[0]}"
+        v = max(self.speed_est, self.get_parameter("min_speed_est").value)
+        need = (self.get_parameter("clear_x").value - x) / v + self.get_parameter("clear_margin_s").value
+        if spat[1] < need:
+            return (f"진입 후(x={x:.2f}) SPaT 남은 {spat[1]:.1f}s < 현재 {v:.2f} m/s로 필요 {need:.1f}s (예측)")
+        return None
+
+    def clearing_tick(self):
+        if self.state == "YIELD":
+            self.pub_cmd.publish(Twist())  # 차량이 지나갈 때까지 정지 유지
+
     def tick(self):
         x = self.robot_x()
+        now = self.now_s()
+        # 현재 속도 추정 (map x 방향, 지수 평균)
+        if x is not None and self.last_x is not None and self.last_tick_t is not None and now > self.last_tick_t:
+            inst = (x - self.last_x) / (now - self.last_tick_t)
+            self.speed_est = 0.7 * self.speed_est + 0.3 * max(0.0, inst)
+        self.last_x = x
+        if self.last_tick_t is not None and self.on_crosswalk(x):
+            spat = self.spat_now()
+            red = spat[0] != "GREEN" if spat is not None else self.cam == "RED"
+            if red:
+                self.red_exposure_s += now - self.last_tick_t
+        self.last_tick_t = now
         reason = ""
         if self.state in ("WAIT", "APPROACH", "HOLD"):
             go, reason = self.go_decision()
@@ -188,6 +440,23 @@ class CrossingManager(Node):
                 self.send_goal("goal", "CROSSING", f"GO ({reason})")
             elif self.state == "WAIT" and self.get_parameter("start_mode").value == "goal_first":
                 self.send_goal("stop_line", "APPROACH", f"WAIT 조건 ({reason})")
+        elif self.state == "YIELD":
+            ahead = self.vehicle_ahead(self.robot_pose())
+            if ahead is None:
+                took = self.now_s() - self.yield_since
+                self.send_goal("goal", "CROSSING", f"앞 차량 통과 ({took:.1f}s 양보) -> 횡단 재개")
+            else:
+                reason = f"양보 중: 차량 {ahead[0]} 앞 {ahead[1]:.1f} m"
+        elif self.state in ("CROSSING", "CLEARING") and self.goal_handle is not None \
+                and x is not None and x >= self.get_parameter("commit_x").value \
+                and self.vehicle_ahead(self.robot_pose()) is not None:
+            vid, dist = self.vehicle_ahead(self.robot_pose())
+            self.get_logger().warn(f"횡단 중(x={x:.2f}) 앞 {dist:.1f} m에 차량 {vid} -> 정지 양보")
+            self.goal_handle.cancel_goal_async()
+            self.goal_handle = None
+            self.pub_cmd.publish(Twist())
+            self.yield_since = self.now_s()
+            self.set_state("YIELD", f"앞 {dist:.1f} m 차량 {vid}")
         elif self.state == "CROSSING" and self.goal_handle is not None:
             why = self.abort_reason(x)
             if why is not None:
@@ -195,6 +464,14 @@ class CrossingManager(Node):
                 self.goal_handle.cancel_goal_async()
                 self.goal_handle = None
                 self.set_state("HOLD", why)
+            else:
+                why = self.clear_reason(x)
+                if why is not None:
+                    # Nav2 목표는 유지 (멈추거나 되돌아가지 않고 계속 건넘)
+                    self.get_logger().warn(f"{why} -> 정지 없이 계속 건넘 (Nav2 유지)")
+                    self.cleared = True
+                    self.clear_started_at = self.now_s()
+                    self.set_state("CLEARING", why)
 
         if reason and reason != self.last_reason:
             self.get_logger().info(f"[{self.state}] {reason}", throttle_duration_sec=2.0)
@@ -242,7 +519,8 @@ class CrossingManager(Node):
             if self.goal_kind == "stop_line":
                 self.set_state("HOLD", f"정지선 도착 ({took:.1f}s), 신호 대기")
             else:
-                self.set_state("DONE", f"횡단 완료 ({took:.1f}s)")
+                self.set_state("DONE", f"횡단 완료 ({took:.1f}s), "
+                                       f"빨간불 아래 횡단보도 체류 {self.red_exposure_s:.1f}s")
         else:
             self.set_state("HOLD", f"Nav2 결과 status={status} ({took:.1f}s), 신호 대기")
 
