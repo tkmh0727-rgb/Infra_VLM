@@ -21,14 +21,37 @@ robot:
   nominal_start: {x: 7.072122097015381, y: 6.0653228759765625, z: 0.25, yaw_deg: 180.0}
 
 signal:
-  cycle_s: 216.0                 # phase8: 4 phase x (녹색 50 + 황색 4)
-  ped_green_start_s: 162.0       # phase 4 시작 = 보행자 녹색
-  ped_green_end_s: 216.0
+  # phase8_traffic_light_phases.py와 같게 유지 (2026-10-29): 4현시 x 30 s (녹색 25 + 황색 3 + 전적색 2)
+  cycle_s: 120.0
+  ped_green_start_s: 90.0        # 4현시 시작 = 보행자 녹색 시작
+  ped_green_end_s: 115.0         # 보행자 녹색 25 s (마지막 6 s 점멸), 이후 차량 황색·전적색 동안 적색
 
 data:
   # 시험 결과·영상은 용량이 커서 외장 드라이브에 둔다 (내부 SSD 여유 약 45 GB).
   # 드라이브가 없으면 실행기가 시작 전에 멈춘다.
   results_root: /media/tupa/SAMSUNG/infra_vlm_data/runs
+
+vlm_server:
+  # M4·M6이 쓰는 VLM 서버 (scenarios/vlm_server.sh, llama.cpp). 실행기가 없으면 띄우고 시험 사이에도 유지한다.
+  # 주 모델 (2026-11-04 dev 비교, docs/experiment_design.md 2절): 8B가 놓침·헛경보 균형이 가장 좋음. 입력은 낱장 4장
+  # 0.75배(방법 설정 perception_params), 지시문 M4 v7 / M6 P2. 원격 서버는 C:\infra_vlm\vlm.ps1 qwen3vl8b -Extra "-fa on"
+  model: qwen3vl8b
+  host: 143.248.187.27   # 원격 GPU PC (Windows, RTX 5070, 2026-11-04). 지우면 이 PC에서 띄움
+  port: 8080
+  ngl: 99
+  log_dir: /media/tupa/SAMSUNG/infra_vlm_data/isaac_logs
+  start_timeout_s: 180
+
+det_server:
+  # M2+ 검출기 추론 서버 (scenarios/det_server.py). host를 주면 검출기 노드가 그 서버로 추론한다.
+  # 이 PC(8 GB)에서는 Isaac 시험 중 GPU가 모자라 VLM 서버와 같은 원격 GPU PC에 두는 것을 전제로 함.
+  host: 143.248.187.27   # 원격 GPU PC (Windows, RTX 5070)
+  port: 8090
+
+infra_camera:
+  # 인프라 카메라를 쓰는 방식(M2+·M4·M6)이 쓰는 보정값. 실제 설치처럼 고정 오차를 넣은 측정값 (2026-11-05).
+  # 참값은 configs/infra_camera_dero.yaml (오차 분석용)
+  calibration: configs/infra_camera_dero_measured.yaml
 
 ros:
   launcher: ros2_ws/scripts/run_crossing_demo.sh

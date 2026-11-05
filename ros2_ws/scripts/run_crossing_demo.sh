@@ -12,6 +12,11 @@
 # Ctrl+C로 전부 종료.
 #
 # 사용법: run_crossing_demo.sh [--no-viz] [crossing_manager 파라미터: -p name:=value ...]
+# 인프라 인식 노드 (T8, 비교 방법별, scenarios/run_trial.py가 환경 변수로 지정):
+#   PERCEPTION=det            M2+ 검출 기준선 (infra_detector_node.py -> /infra/det/hazard)
+#   PERCEPTION=vlm_perceiver  M6 VLM 인식기 (vlm_decision_node.py role:=perceiver -> /infra/vlm/hazard)
+#   PERCEPTION=vlm_decider    M4 VLM 판단자 (vlm_decision_node.py -> /infra/vlm/decision)
+#   VLM_URL (기본 http://127.0.0.1:8080/v1/chat/completions), VLM_MODEL, PERCEPTION_ARGS (추가 -p 인자)
 set -u
 
 VIZ=1
@@ -104,9 +109,29 @@ start t6_signal /usr/bin/python3 -u "$SCRIPTS/ped_signal_detector.py" --ros-args
     -p intersection_map:="$INTERSECTION_MAP"
 
 if [ $VIZ -eq 1 ]; then
-    start viz_camera ros2 run rqt_image_view rqt_image_view /crossing_signal/debug_image
-    start viz_rviz rviz2 -d $TOOLS/nav2_isaacsim.rviz --ros-args -p use_sim_time:=true
+    # VIZ_CAMERA=0: 로봇 카메라 창을 띄우지 않음 (녹화 때 로봇을 가림. 영상은 녹화기가 robot_camera.mp4로 따로 저장)
+    if [ "${VIZ_CAMERA:-1}" = 1 ]; then
+        start viz_camera ros2 run rqt_image_view rqt_image_view /crossing_signal/debug_image
+    fi
+    # RVIZ_CONFIG: 녹화용 작은 창 설정 등 (기본은 fast_lio_tools의 설정)
+    start viz_rviz rviz2 -d "${RVIZ_CONFIG:-$TOOLS/nav2_isaacsim.rviz}" --ros-args -p use_sim_time:=true
 fi
+
+CALIB=${CALIBRATION:-"$(cd "$SCRIPTS/../.." && pwd)/configs/infra_camera_dero.yaml"}
+read -r -a P_ARGS <<< "${PERCEPTION_ARGS:-}"
+case "${PERCEPTION:-}" in
+    "") ;;
+    det)
+        start t8_perception /usr/bin/python3 -u "$SCRIPTS/infra_detector_node.py" --ros-args -p use_sim_time:=true \
+            -p intersection_map:="$INTERSECTION_MAP" -p calibration:="$CALIB" -p log_dir:="$LOG/perception" \
+            "${P_ARGS[@]}" ;;
+    vlm_perceiver|vlm_decider)
+        start t8_perception /usr/bin/python3 -u "$SCRIPTS/vlm_decision_node.py" --ros-args -p use_sim_time:=true \
+            -p intersection_map:="$INTERSECTION_MAP" -p calibration:="$CALIB" -p log_dir:="$LOG/perception" \
+            -p server_url:="${VLM_URL:-http://127.0.0.1:8080/v1/chat/completions}" -p model:="${VLM_MODEL:-qwen3vl2b}" \
+            -p role:="${PERCEPTION#vlm_}" -p "extra_body:='{\"cache_prompt\": false, \"seed\": 0}'" "${P_ARGS[@]}" ;;
+    *) echo "[demo] 알 수 없는 PERCEPTION=$PERCEPTION"; exit 1 ;;
+esac
 
 start t7_crossing /usr/bin/python3 -u "$SCRIPTS/crossing_manager.py" --ros-args -p use_sim_time:=true \
     -p intersection_map:="$INTERSECTION_MAP" "${CM_ARGS[@]}"

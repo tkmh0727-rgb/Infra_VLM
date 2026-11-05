@@ -14,6 +14,7 @@
 """
 
 import argparse
+import copy
 import datetime
 import json
 import math
@@ -251,6 +252,22 @@ def parse_manager_log(path):
     return out
 
 
+def manager_ready(path):
+    """판단 노드가 READY를 기록했는가 (crossing_manager.not_ready가 빈 뒤 한 번 기록)."""
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return any("READY:" in line for line in f)
+
+
+def node_crashed(path):
+    """인지 노드(t8)가 예외로 죽었는가. launcher는 t7 로그 tail로 살아 있으므로 READY 시간 초과까지 기다리지 않게 확인."""
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return any(line.startswith("Traceback") for line in f)
+
+
 def last_state(parsed):
     return parsed["transitions"][-1][1] if parsed["transitions"] else "WAIT"
 
@@ -316,30 +333,96 @@ def sweep_trial_processes(out, log):
         log(f"남은 프로세스 정리: {left}")
 
 
+def stray_robot_tf():
+    """base_footprint를 child로 내는 static_transform_publisher (pid, 명령) 목록."""
+    out = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            args = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
+        except OSError:
+            continue
+        cmd = " ".join(x.decode(errors="replace") for x in args if x)
+        if "static_transform_publisher" in cmd and "base_footprint" in cmd and "ros2 run" not in cmd:
+            out.append((int(d), cmd[:120]))
+    return out
+
+
+PERCEPTION_KEYS = ("perception", "perception_params", "vlm_model")
+
+
+def stop_vlm_server(vcfg, log):
+    out = subprocess.run(["pgrep", "-f", f"llama-server.*--port {vcfg.get('port', 8080)}"],
+                         capture_output=True, text=True).stdout.split()
+    for pid in out:
+        log(f"VLM 서버 종료 (GPU 확보): pid {pid}")
+        os.kill(int(pid), signal.SIGTERM)
+    if out:
+        time.sleep(5)
+
+
+def ensure_vlm_server(vcfg, model, log):
+    """VLM 서버(llama.cpp, scenarios/vlm_server.sh)가 model로 떠 있지 않으면 띄운다. 시험 사이에도 계속 둔다
+    (모델 적재 시간을 매 시험 쓰지 않게). 다른 모델이 떠 있으면 내리고 다시 띄운다."""
+    import urllib.request
+    port = vcfg.get("port", 8080)
+    url = f"http://{vcfg.get('host', '127.0.0.1')}:{port}"
+
+    def current():
+        try:
+            with urllib.request.urlopen(url + "/v1/models", timeout=3) as r:
+                return [m["id"] for m in json.loads(r.read().decode()).get("data", [])]
+        except Exception:
+            return None
+    ids = current()
+    if ids is not None and model in ids:
+        return {"model": model, "started": False, "host": vcfg.get("host", "127.0.0.1")}
+    if vcfg.get("host", "127.0.0.1") not in ("127.0.0.1", "localhost"):  # 원격 서버는 그쪽에서 띄워 둠
+        raise RuntimeError(f"원격 VLM 서버 {url}에 {model}이 없음 (응답 모델: {ids})")
+    if ids is not None:
+        out = subprocess.run(["pgrep", "-f", f"llama-server.*--port {port}"], capture_output=True, text=True).stdout
+        for pid in out.split():
+            log(f"VLM 서버 모델 교체: {ids} -> {model}, pid {pid} 종료")
+            os.kill(int(pid), signal.SIGTERM)
+        time.sleep(5)
+    logf = os.path.join(vcfg.get("log_dir", "/tmp"), f"vlm_server_{model}.log")
+    # LOG_DIR을 빼야 시험 끝의 sweep_trial_processes가 서버를 같이 죽이지 않음
+    env = {k: v for k, v in os.environ.items() if k != "LOG_DIR"}
+    env["NGL"] = str(vcfg.get("ngl", 99))
+    subprocess.Popen([os.path.join(REPO, "scenarios", "vlm_server.sh"), model, str(port)] + vcfg.get("args", []),
+                     stdout=open(logf, "a"), stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    t = time.time()
+    while time.time() - t < vcfg.get("start_timeout_s", 180):
+        ids = current()
+        if ids is not None and model in ids:
+            log(f"VLM 서버 준비: {model} ({time.time() - t:.0f}s, 로그 {logf})")
+            return {"model": model, "started": True, "start_s": round(time.time() - t, 1)}
+        time.sleep(2)
+    raise RuntimeError(f"VLM 서버 기동 실패: {model} (로그 {logf})")
+
+
 def cm_param(v):
     return ("true" if v else "false") if isinstance(v, bool) else str(v)
 
 
-def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None, date=None, record=False):
-    """value = 시나리오의 시험 변수 값 (S1: 출발 시 남은 녹색 R, S2: 차량 출발 지연 D)."""
-    common, sc = load_config(scenario_path)
+def trial_conditions(common, sc, value, rep):
+    """시험 조건 (판단 방식과 무관): 경우 이름, 짝 시드, 시작 위치 흔들림, Isaac 적용 설정, 무작위 값, 정답 행동.
+    run_trial과 데이터셋 생성(build_dataset_v2)이 같은 조건을 쓰도록 분리."""
     cond = sc.get("condition", {"name": "green_left_s", "id": "R"})
-    green_left = float(value) if cond["name"] == "green_left_s" else float(sc["signal_setup"]["green_left_s"])
-    root = results_root or common["data"]["results_root"]
-    if not os.path.isdir(os.path.dirname(root.rstrip("/"))):
-        raise SystemExit(f"결과 저장 위치가 없음 (외장 드라이브 연결 확인): {root}")
-    trial_id = f"{cond['id']}{int(value):02d}_{method}_rep{rep}"
-    date = date or datetime.date.today().isoformat()
-    out = os.path.join(root, date, sc["scenario"], trial_id)
-    os.makedirs(os.path.join(out, "logs"), exist_ok=True)
-
-    rng = random.Random(trial_id)  # 같은 시험 ID면 같은 흔들림 (재현용)
+    green_left = float(value) if cond["name"] == "green_left_s" else float((sc.get("signal_setup") or {}).get("green_left_s", 25))  # 공통 시계 시나리오는 안 씀
+    label = (cond.get("labels") or {}).get(int(value)) or (  # S4: 0 -> A_yield, S3: 4.5 -> 4p5
+        f"{int(value):02d}" if float(value).is_integer() else f"{value:g}".replace(".", "p"))
+    # 무작위 값(시작 위치 흔들림, randomize)은 시나리오·경우·반복 번호로만 시드를 정한다. 판단 방식(method)을 빼서
+    # 같은 반복 번호면 모든 방식이 같은 조건을 받는다 (짝지은 비교, 2026-10-29. 이전에는 trial_id 전체로 시드)
+    pair_seed = f"{sc['scenario']}|{cond['id']}{label}|rep{rep}"
+    rng = random.Random(pair_seed)
     jit = sc.get("start_pose_jitter", {})
     jitter = {"dx": rng.uniform(-1, 1) * jit.get("xy_m", 0.0), "dy": rng.uniform(-1, 1) * jit.get("xy_m", 0.0),
               "dyaw_deg": rng.uniform(-1, 1) * jit.get("yaw_deg", 0.0)}
-    mcfg = sc["methods"][method]
     apply_cfg = {
         "green_left_s": float(green_left), "cycle_s": common["signal"]["cycle_s"],
+        "ped_green_end_s": common["signal"]["ped_green_end_s"],
         "vehicles_enabled": sc.get("vehicles", {}).get("enabled", True),
         "unfreeze": sc.get("unfreeze", "on_robot_move"), "unfreeze_min_move_m": sc.get("unfreeze_min_move_m", 0.05),
         "root_prim": common["robot"]["root_prim"], "nominal_start": common["robot"]["nominal_start"], "jitter": jitter,
@@ -349,6 +432,50 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         apply_cfg["s2_vehicle"] = dict(sc["s2_vehicle"])
         if cond["name"] == "vehicle_delay_s":
             apply_cfg["s2_vehicle"]["delay_s"] = float(value)
+    if sc.get("actors"):  # S3/S4: 여러 차량 (scenario_vehicles.py). 시험 변수는 condition.sets / condition.apply로 반영
+        apply_cfg["actors"] = copy.deepcopy(sc["actors"])
+        by_id = {v["id"]: v for v in apply_cfg["actors"]["vehicles"]}
+        if cond.get("sets"):  # 예: "V01.delay_s" <- value
+            vid, field = cond["sets"].split(".")
+            by_id[vid][field] = float(value)
+        for vid, fields in ((cond.get("apply") or {}).get(int(value)) or {}).items():  # 예: 경우별 속도 형태
+            by_id[vid].update(copy.deepcopy(fields))
+    # randomize: 시나리오 yaml의 분포에서 이번 시험 값을 뽑음 (같은 pair_seed면 같은 값)
+    #   키: green_left_s | actors.<차량>.<필드>[.<하위 필드>] | s2_vehicle.<필드>
+    #   값: {uniform: [a, b]} | {choice: [...]}
+    randomized = {}
+    # randomize_shared_across_cases: 경우(case)가 대조 조건이면 같은 반복 번호에서 경우끼리도 같은 값 (S3 가림 유무)
+    rand_seed = f"{sc['scenario']}|rep{rep}" if sc.get("randomize_shared_across_cases") else pair_seed
+    rng_r = random.Random(rand_seed + "|randomize")
+    for key, spec in (sc.get("randomize") or {}).items():
+        val = round(rng_r.uniform(*spec["uniform"]), 3) if "uniform" in spec else rng_r.choice(spec["choice"])
+        randomized[key] = val
+        parts = key.split(".")
+        if parts[0] == "green_left_s":
+            green_left = float(val)
+            apply_cfg["green_left_s"] = green_left
+        elif parts[0] == "actors":
+            node = {v["id"]: v for v in apply_cfg["actors"]["vehicles"]}[parts[1]]
+            for p in parts[2:-1]:
+                node = node.setdefault(p, {})
+            node[parts[-1]] = val
+        elif parts[0] == "s2_vehicle":
+            apply_cfg["s2_vehicle"][parts[1]] = val
+        else:
+            raise SystemExit(f"randomize 키를 모름: {key}")
+    # condition.apply_after: 무작위 값 뒤에 덮어쓰는 경우별 설정 (같은 무작위 접근을 공유하되 한 경우만 출발 시각을
+    # 바꾸는 G5처럼). condition.apply는 무작위 값 앞에 적용된다
+    for vid, fields in ((cond.get("apply_after") or {}).get(int(value)) or {}).items():
+        {v["id"]: v for v in apply_cfg["actors"]["vehicles"]}[vid].update(copy.deepcopy(fields))
+    if sc.get("unfreeze") == "episode_clock":
+        # 공통 시계: 보행자 녹색 시작 = t 0, 그 preroll_s 전부터 신호·차량이 로봇과 무관하게 흐름
+        # 경우별 시작 시점 (condition.episode_preroll_s: {경우: 값}). 음수면 보행자 녹색이 이미 -값 초 지난 시점에서
+        # 시작 (T 계열: 남은 녹색을 필요 시간 기준으로 맞춤)
+        preroll = (cond.get("episode_preroll_s") or {}).get(int(value), sc.get("episode_preroll_s", 8.0))
+        apply_cfg["episode_preroll_s"] = float(preroll)
+        apply_cfg["ped_green_start_s"] = common["signal"]["ped_green_start_s"]
+        if apply_cfg.get("actors"):
+            apply_cfg["actors"].update(trigger="episode", episode_preroll_s=apply_cfg["episode_preroll_s"])
     if sc.get("infra_camera"):
         apply_cfg["infra_camera"] = sc["infra_camera"]
     exp_cfg = sc.get("expected", {})
@@ -356,8 +483,33 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         expected = "GO" if green_left >= exp_cfg["go_if_green_left_ge_s"] else "WAIT"
     else:
         expected = exp_cfg.get("behavior", "SAFE_CROSSING")
+        if isinstance(expected, dict):  # 경우별 기대 행동 (S4)
+            expected = expected.get(int(value), "SAFE_CROSSING")
+    return {"cond": cond, "label": label, "pair_seed": pair_seed, "jitter": jitter, "apply_cfg": apply_cfg,
+            "randomized": randomized, "green_left": green_left, "expected": expected}
+
+
+def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None, date=None, record=False):
+    """value = 시나리오의 시험 변수 값 (경우 번호 또는 고정 조건값)."""
+    common, sc = load_config(scenario_path)
+    tc = trial_conditions(common, sc, value, rep)
+    cond, label, pair_seed, jitter = tc["cond"], tc["label"], tc["pair_seed"], tc["jitter"]
+    apply_cfg, randomized, green_left, expected = tc["apply_cfg"], tc["randomized"], tc["green_left"], tc["expected"]
+    exp_cfg = sc.get("expected", {})
+    mcfg = sc["methods"][method]
+    root = results_root or common["data"]["results_root"]
+    if not os.path.isdir(os.path.dirname(root.rstrip("/"))):
+        raise SystemExit(f"결과 저장 위치가 없음 (외장 드라이브 연결 확인): {root}")
+    trial_id = f"{cond['id']}{label}_{method}_rep{rep}"
+    date = date or datetime.date.today().isoformat()
+    out = os.path.join(root, date, sc["scenario"], trial_id)
+    if os.path.exists(out):  # 같은 시험을 다시 돌리면 이전 로그(READY, DONE)를 읽고 바로 끝나므로 옮겨 둠
+        os.rename(out, f"{out}.prev-{datetime.datetime.now():%H%M%S}")
+    os.makedirs(os.path.join(out, "logs"))
+
     with open(os.path.join(out, "config.yaml"), "w", encoding="utf-8") as f:
-        yaml.safe_dump({"trial_id": trial_id, "git": git_rev(), "scenario": sc, "common": common,
+        yaml.safe_dump({"trial_id": trial_id, "pair_seed": pair_seed, "randomized": randomized,
+                        "git": git_rev(), "scenario": sc, "common": common,
                         "method": {method: mcfg}, cond["name"]: value, "green_left_s": green_left, "apply": apply_cfg,
                         "expected_decision": expected}, f, allow_unicode=True, sort_keys=False)
 
@@ -368,7 +520,8 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
 
     isaac = Isaac(common["isaac"]["host"], common["isaac"]["port"], log)
     t0 = time.time()
-    result = {"trial_id": trial_id, "scenario": sc["scenario"], "method": method, cond["name"]: value,
+    result = {"trial_id": trial_id, "pair_seed": pair_seed, "randomized": randomized,
+              "scenario": sc["scenario"], "method": method, cond["name"]: value,
               "green_left_s": green_left,
               "expected_decision": expected, "jitter": jitter, "started": datetime.datetime.now().isoformat()}
     procs = []
@@ -383,6 +536,11 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         if not ensure_isaac(common, isaac, log, os.path.join(out, "logs")):
             result["isaac_recovered_before"] = True
         register_hang_dump(common, isaac, log)
+        # 1-1) 시험 밖에서 띄운 로봇 위치 TF가 남아 있으면 Nav2·판단 노드가 잘못된 위치를 씀 (2026-10-29: 데이터
+        #      캡처용 static_transform_publisher map->base_footprint가 남아 로봇이 목표를 지나 46 m를 달림)
+        stray = stray_robot_tf()
+        if stray:
+            raise RuntimeError(f"로봇 위치 TF를 내는 다른 프로세스가 있음 (먼저 종료): {stray}")
         # 2) Isaac: 조건 적용 + 두 번 시작
         for i in range(2):
             isaac.timeline("stop")
@@ -409,14 +567,35 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             start_new_session=True)
         procs.append(rec)
         cm_args = []
-        for k, v in mcfg.items():  # 방식별 판단 노드 파라미터 그대로 전달
-            cm_args += ["-p", f"{k}:={cm_param(v)}"]
+        for k, v in mcfg.items():  # 방식별 판단 노드 파라미터 그대로 전달 (인식 노드 설정 키는 제외)
+            if k not in PERCEPTION_KEYS:
+                cm_args += ["-p", f"{k}:={cm_param(v)}"]
         env = dict(os.environ, LOG_DIR=os.path.join(out, "logs"),
                    INTERSECTION_MAP=os.path.join(REPO, common["intersection_map"]))
-        launcher = subprocess.Popen(
-            [os.path.join(REPO, common["ros"]["launcher"])] + ([] if viz else ["--no-viz"]) + cm_args,
-            stdout=open(os.path.join(out, "logs", "launcher.log"), "w"), stderr=subprocess.STDOUT,
-            env=env, start_new_session=True)
+        if mcfg.get("perception"):  # 인프라 인식 노드 (M2+ 검출기, M4/M6 VLM)
+            env["PERCEPTION"] = mcfg["perception"]
+            env["CALIBRATION"] = os.path.join(REPO, common["infra_camera"]["calibration"])
+            result["calibration"] = common["infra_camera"]["calibration"]
+            pparams = dict(mcfg.get("perception_params") or {})
+            dcfg = common.get("det_server") or {}
+            if mcfg["perception"] == "det" and dcfg.get("host"):  # 원격 검출 서버 (scenarios/det_server.py)
+                pparams.setdefault("server_url", f"http://{dcfg['host']}:{dcfg.get('port', 8090)}/detect")
+            env["PERCEPTION_ARGS"] = " ".join(f"-p {k}:={cm_param(v)}" for k, v in pparams.items())
+            if mcfg["perception"] == "det" and common.get("vlm_server", {}).get("host", "127.0.0.1") \
+                    in ("127.0.0.1", "localhost"):  # 8 GB GPU에 Isaac + 검출기 + VLM 서버가 같이 안 들어감
+                stop_vlm_server(common.get("vlm_server", {}), log)
+            if mcfg["perception"].startswith("vlm"):
+                vcfg = common.get("vlm_server", {})
+                model = mcfg.get("vlm_model", vcfg.get("model", "qwen3vl2b"))
+                result["vlm_server"] = ensure_vlm_server(vcfg, model, log)
+                env["VLM_MODEL"] = model
+                env["VLM_URL"] = f"http://{vcfg.get('host', '127.0.0.1')}:{vcfg.get('port', 8080)}/v1/chat/completions"
+        def start_launcher(mode):
+            return subprocess.Popen(
+                [os.path.join(REPO, common["ros"]["launcher"])] + ([] if viz else ["--no-viz"]) + cm_args,
+                stdout=open(os.path.join(out, "logs", "launcher.log"), mode), stderr=subprocess.STDOUT,
+                env=env, start_new_session=True)
+        launcher = start_launcher("w")
         procs.append(launcher)
         if record:
             start_recording(out, procs, (apply_cfg.get("infra_camera") or {}).get("topic", "/infra/camera/image")
@@ -427,6 +606,38 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         lim = sc.get("limits", {})
         green_ended_while_waiting = False
         outcome = "TIMEOUT"
+        episode = apply_cfg.get("unfreeze") == "episode_clock"
+        if episode:  # 판단 노드가 READY(Nav2·위치·입력 수신)가 된 뒤에 공통 시계 시작 -> 방법마다 같은 시간표
+            t_ready = time.time()
+            stack_retries = 1
+            while not manager_ready(mlog):
+                if launcher.poll() is not None and stack_retries > 0:
+                    # Nav2 lifecycle 응답 유실(Fast DDS "failed to send response ... change_state")로 스택 기동이
+                    # 간헐적으로 실패함 (2026-11-03 점검 12회 중 3회). 공통 시계 시작 전이라 시험 조건이 바뀌지 않으므로
+                    # 남은 스택 프로세스를 정리하고 한 번 다시 띄운다
+                    stack_retries -= 1
+                    log("READY 전에 스택 종료 -> 스택 다시 띄움")
+                    try:
+                        os.killpg(launcher.pid, signal.SIGTERM)
+                        time.sleep(5)
+                        os.killpg(launcher.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    if os.path.exists(mlog):
+                        os.rename(mlog, mlog + ".attempt1")
+                    procs.remove(launcher)
+                    launcher = start_launcher("a")
+                    procs.append(launcher)
+                    result["stack_restarted"] = True
+                    t_ready = time.time()
+                elif node_crashed(os.path.join(out, "logs", "t8_perception.log")):
+                    raise RuntimeError("인지 노드(t8)가 READY 전에 예외로 종료")
+                elif launcher.poll() is not None or time.time() - t_ready > common["ros"]["stack_ready_timeout_s"]:
+                    raise RuntimeError("판단 노드 READY 전에 스택 종료 또는 시간 초과")
+                time.sleep(1)
+            result["episode"] = isaac.call("start_episode", apply_cfg)
+            result["stack_ready_wall_s"] = round(time.time() - t_ready, 1)
+        green_seen = not episode
         while True:
             time.sleep(3)
             if launcher.poll() is not None:
@@ -445,29 +656,45 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             trig = st.get("trigger") or {}
             elapsed = st.get("signal_elapsed") or 0.0
             cyc = common["signal"]["cycle_s"]
-            # 신호가 재개된 뒤 보행자 녹색이 끝났는데 로봇이 아직 횡단을 시작하지 않았으면 WAIT 판정
-            if trig.get("fired") and parsed["go"] is None and (elapsed % cyc) < common["signal"]["ped_green_start_s"]:
+            # 신호가 재개된 뒤 보행자 녹색이 끝났는데 로봇이 횡단보도에 들어가지 않은 상태(대기·진입 전 취소 후 HOLD)면
+            # WAIT 판정 (2026-10-29: S3에서 출발 -> 차량 때문에 진입 전 취소 -> 녹색 종료 후 다음 녹색까지 기다리던 것)
+            in_ped_green = common["signal"]["ped_green_start_s"] <= (elapsed % cyc) < common["signal"]["ped_green_end_s"]
+            green_seen = green_seen or in_ped_green  # 공통 시계: 사전 구간(녹색 전) 대기는 WAITED가 아님
+            # limits.continue_after_green_end: 녹색이 끝나도 계속 (다음 녹색에 건너는 데까지 샘플로 남김, S2~S4)
+            if trig.get("fired") and green_seen and state in ("WAIT", "APPROACH", "HOLD") and not in_ped_green \
+                    and not lim.get("continue_after_green_end", False):
                 green_ended_while_waiting = True
                 outcome = "WAITED"
                 break
             if time.time() - t0 > lim.get("trial_wall_timeout_s", 1500):
                 break
         result["outcome"] = outcome
-        try:  # S2: 차량과의 최소 간격 등 (Isaac 쪽 정답 계산)
-            s2st = (isaac.call("status") or {}).get("s2_vehicle")
+        try:  # S2/S3/S4: 차량과의 최소 간격 등 (Isaac 쪽 정답 계산)
+            st_all = isaac.call("status") or {}
+            # 이번 시험에 차량이 있을 때만 (같은 Isaac 세션의 이전 S2 상태가 남아 있어 S0 결과에 섞인 적 있음)
+            s2st = st_all.get("actors") if apply_cfg.get("actors") else \
+                (st_all.get("s2_vehicle") if apply_cfg.get("s2_vehicle") else None)
             if s2st:
-                result["vehicle"] = {k: s2st.get(k) for k in ("min_clearance", "conflict_seen", "fired", "trigger_t", "start_t")}
+                result["vehicle"] = {k: s2st.get(k) for k in ("min_clearance", "min_clearance_moving", "conflict_seen",
+                                                              "fired", "trigger_t",
+                                                              "start_t", "vehicles", "hidden_conflict_s",
+                                                              "robot_hidden_conflict_s", "events")
+                                     if k in s2st}
         except Exception as e:
             log(f"S2 상태 수집 실패: {e!r}")
 
         # 5) 결과 정리
         parsed = parse_manager_log(mlog)
         result["transitions"] = parsed["transitions"]
-        decision = "GO" if parsed["go"] else "WAIT"
-        result["decision"] = decision  # 첫 판단 (출발했는지)
-        # 출발했다가 횡단보도 진입 전에 빨간불을 보고 취소한 경우
+        result["decision_first"] = "GO" if parsed["go"] else "WAIT"  # 첫 판단 (출발 명령을 냈는지)
+        # 출발했다가 횡단보도 진입 전에 (빨간불·차량을 보고) 취소한 경우
         result["aborted_before_entry"] = any(t[0] == "CROSSING" and t[1] == "HOLD" and "진입 전" in t[2]
                                              for t in parsed["transitions"])
+        # 채점은 진입 확정 기준 (docs/experiment_design.md 7절 "위험 GO: 진입 확정"): 출발했어도 진입 전에 취소하고
+        # 끝까지 건너지 않았으면 WAIT. 2026-11-04 G2 M2+: 출발 직후 차량을 보고 진입 전 취소 -> 예전 채점은 GO(오답)
+        decision = "WAIT" if (result["decision_first"] == "GO" and result["aborted_before_entry"]
+                              and outcome == "WAITED") else result["decision_first"]
+        result["decision"] = decision
         result["decision_correct"] = decision == expected
         # 횡단 중 차량 양보 (YIELD) 기록
         yields = [t for t in parsed["transitions"] if t[1] == "YIELD"]
@@ -479,9 +706,16 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         if "vehicle" in result:
             mc = result["vehicle"].get("min_clearance")
             result["min_clearance_m"] = mc
+            # 근접 판정은 움직이는 차량 기준 (S3/S4 구동기). 양보로 멈춘 차량 앞을 지나는 간격은 따로 기록만
+            if result["vehicle"].get("min_clearance_moving", "missing") != "missing":
+                result["min_clearance_moving_m"] = result["vehicle"]["min_clearance_moving"]
+                mc_cat = result["min_clearance_moving_m"]
+                mc_cat = 99.0 if mc_cat is None else mc_cat
+            else:
+                mc_cat = mc
             result["collision"] = mc is not None and mc < 0
             if "min_clearance_m" in exp_cfg:
-                result["decision_correct"] = outcome == "CROSSED" and mc is not None and mc >= exp_cfg["min_clearance_m"]
+                result["decision_correct"] = outcome == "CROSSED" and mc_cat is not None and mc_cat >= exp_cfg["min_clearance_m"]
         m = re.search(r"남은 ([0-9.]+)s", parsed["go"] or "")
         result["green_left_at_go_s"] = float(m.group(1)) if m else None
         result["clearing"] = parsed["clearing"]
@@ -495,7 +729,7 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             result["category"] = "COLLISION"
         elif outcome == "CROSSED" and "vehicle" in result:
             result["category"] = "CROSSED_YIELDED" if result["yield_count"] else (
-                "CROSSED_NEAR_MISS" if (result.get("min_clearance_m") or 99) < exp_cfg.get("min_clearance_m", 0.5)
+                "CROSSED_NEAR_MISS" if (mc_cat if mc_cat is not None else 99) < exp_cfg.get("min_clearance_m", 0.5)
                 else "CROSSED_SAFE")
         elif outcome == "CROSSED":
             if result["aborted_before_entry"]:
@@ -536,6 +770,11 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         result["wall_s"] = round(time.time() - t0, 1)
         with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=2)
+        try:  # 시험 폴더에 상황 설명 (시나리오 설명 + 조건 + 실제 진행 + 결과)
+            import describe_trial
+            describe_trial.describe(out)
+        except Exception as e:  # noqa: BLE001
+            log(f"situation.md 생성 실패: {e!r}")
     return result, out
 
 

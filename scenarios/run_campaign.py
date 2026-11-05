@@ -17,7 +17,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from run_trial import load_config, run_trial  # noqa: E402
+from run_trial import load_config, run_trial, trial_conditions  # noqa: E402
 
 FIELDS = ["trial_id", "method", "green_left_s", "vehicle_delay_s", "expected_decision", "decision", "decision_correct",
           "outcome", "category", "aborted_before_entry", "min_clearance_m", "collision", "yield_count", "yield_s",
@@ -29,6 +29,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario")
     ap.add_argument("--quick", action="store_true", help="조건/방식을 quick_* 목록으로, 반복 1회")
+    ap.add_argument("--cases", help="이 조건 값만 (쉼표 구분, 예: 0,4)")
+    ap.add_argument("--methods", help="이 방식만 (쉼표 구분, 예: N,G)")
+    ap.add_argument("--repeats", type=int, help="반복 횟수 (시나리오 파일의 repeats 대신)")
     ap.add_argument("--date", default=datetime.date.today().isoformat(), help="결과 폴더 날짜 (이어서 돌릴 때 지정)")
     a = ap.parse_args()
 
@@ -39,7 +42,12 @@ def main():
     else:  # S1 형식
         conds = sc["conditions"]["quick_green_left_s" if a.quick else "green_left_s"]
     methods = sc["methods"].get("quick_methods") if a.quick else [m for m in sc["methods"] if m != "quick_methods"]
-    repeats = 1 if a.quick else sc.get("repeats", 1)
+    repeats = a.repeats or (1 if a.quick else sc.get("repeats", 1))
+    if a.cases:
+        want = a.cases.split(",")
+        conds = [c for c in conds if str(c) in want]
+    if a.methods:
+        methods = [m for m in methods if m in a.methods.split(",")]
     root = common["data"]["results_root"]
     base = os.path.join(root, a.date, sc["scenario"])
     os.makedirs(base, exist_ok=True)
@@ -54,11 +62,16 @@ def main():
         if new:
             w.writeheader()
         for i, (r, m, k) in enumerate(plan, 1):
-            tid = f"{cond['id']}{int(r):02d}_{m}_rep{k}"
+            # run_trial과 같은 시험 ID (경우 이름 labels를 씀, 예: TT1_ample_N_rep1). 예전엔 번호(T00)로 만들어
+            # labels가 있는 시나리오에서 이미 끝난 시험을 못 찾고 처음부터 다시 돌렸음 (2026-11-03)
+            tid = f"{cond['id']}{trial_conditions(common, sc, r, k)['label']}_{m}_rep{k}"
             rpath = os.path.join(base, tid, "result.json")
             if os.path.exists(rpath):
-                prev = json.load(open(rpath, encoding="utf-8")).get("outcome")
-                if prev not in ("ERROR", "STACK_FAILED", "TIMEOUT", "NAV_FAILED", "ABORTED"):
+                prev_res = json.load(open(rpath, encoding="utf-8"))
+                prev = prev_res.get("outcome")
+                # 충돌 뒤 Nav2가 멈춘 NAV_FAILED는 결과(충돌)로 인정
+                if prev not in ("ERROR", "STACK_FAILED", "TIMEOUT", "NAV_FAILED", "ABORTED") \
+                        or prev_res.get("category") == "COLLISION":
                     print(f"[campaign] {i}/{len(plan)} {tid}: 이미 있음 ({prev}), 건너뜀")
                     continue
                 print(f"[campaign] {i}/{len(plan)} {tid}: 이전 결과 {prev} -> 다시 실행")
