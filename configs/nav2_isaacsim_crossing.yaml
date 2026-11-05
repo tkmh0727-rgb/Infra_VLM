@@ -45,6 +45,7 @@ controller_server:
       debug_trajectory_details: true
 
       # 속도 제한 (중형 로봇)
+      # 실제 로봇 최고 0.8 m/s (사용자 결정 2026-10-29: 0.6 제한 후 시나리오 확인을 마치고 0.8로)
       max_vel_x: 0.8
       min_vel_x: 0.0
       max_vel_y: 0.0
@@ -56,10 +57,12 @@ controller_server:
       min_speed_theta: 0.0
 
       # 가감속 제한
-      acc_lim_x: 0.3
+      # 0.3에서는 DWB 속도 창(현재 속도 + 가속 x 주기)이 좁아 0.45 m/s 근처에서 멈춤 (실측 평균 0.34 m/s,
+      # 2026-10-29). 보행자 녹색 25 s 안에 건너도록 올림
+      acc_lim_x: 1.0
       acc_lim_y: 0.0
       acc_lim_theta: 0.3
-      decel_lim_x: -0.3
+      decel_lim_x: -1.0
       decel_lim_y: 0.0
       decel_lim_theta: -0.3
 
@@ -312,8 +315,8 @@ velocity_smoother:
     feedback: "OPEN_LOOP"
     max_velocity: [0.8, 0.0, 0.2]
     min_velocity: [0.0, 0.0, -0.3]
-    max_accel: [0.5, 0.0, 0.3]
-    max_decel: [-0.5, 0.0, -0.3]
+    max_accel: [1.0, 0.0, 0.3]
+    max_decel: [-1.0, 0.0, -0.3]
     odom_topic: "odom"
     odom_duration: 0.1
     deadband_velocity: [0.01, 0.0, 0.02]

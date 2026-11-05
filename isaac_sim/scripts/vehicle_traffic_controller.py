@@ -187,6 +187,8 @@ _vt_VEHICLES = {
         "decel_distance": 4.0,          # m -- start easing off SPEED this far before the stop line (was 8.0, too gradual)
         "decel_min_speed_factor": 0.35, # speed at the line itself, as a fraction of SPEED (was 0.12, too slow)
         "stop_pause_seconds": 0.8,      # re-added per user request -- brief stop at the line before turning (was 0.6, then removed, now back)
+        # 우회전 뒤 지나는 로봇 횡단보도(CW_N, world x[-3.1, 3.1] y[4.9, 7.9]): 보행자 녹색이면 그 앞에서 정지
+        "yield_crosswalk": {"rect": (-3.1, 3.1, 4.9, 7.9), "signal": "Pedestrian_South", "margin": 0.5},
         # right turn: a real bezier arc (see _V01_TURN_SAMPLES above) from the
         # stop line into the NorthSouth road's right-hand (east side, x=+1.5)
         # lane for northbound traffic, then straight north to despawn well
@@ -344,12 +346,19 @@ def setup(db):
 def _vt_read_signal_gate(stage):
     prim = stage.GetPrimAtPath(_vt_SIGNAL_BASE)
     if not prim.IsValid():
-        return set(), "red"
+        return set(), "red", set()
     active_attr = prim.GetAttribute("debug:active_vehicles")
     sub_attr = prim.GetAttribute("debug:sub_state")
+    peds_attr = prim.GetAttribute("debug:active_peds")
     active = set((active_attr.Get() or "").split(",")) if active_attr.IsValid() else set()
     sub_state = sub_attr.Get() if sub_attr.IsValid() else "red"
-    return active, sub_state
+    peds = set((peds_attr.Get() or "").split(",")) if peds_attr.IsValid() else set()
+    return active, sub_state, peds
+
+
+def _vt_in_rect(x, y, rect, margin):
+    x0, x1, y0, y1 = rect
+    return x0 - margin <= x <= x1 + margin and y0 - margin <= y <= y1 + margin
 
 
 def _vt_smooth_yaw(current, target, max_rate_deg, dt):
@@ -445,7 +454,7 @@ def compute(db):
     if dt <= 0.0:
         return True
 
-    active_signals, sub_state = _vt_read_signal_gate(stage)
+    active_signals, sub_state, active_peds = _vt_read_signal_gate(stage)
 
     prims = {}
     positions = {}
@@ -529,6 +538,7 @@ def compute(db):
                 positions[path] = (sx, sy)
                 st["index"] = 0
                 st["stop_pause_done"] = False  # re-arm the stopline pause for the next lap
+                st["crosswalk_entered"] = False
                 st["yaw"] = cfg.get("spawn_yaw", 180.0)
                 if r_op is not None:
                     r_op.Set(Gf.Vec3d(0, 0, st["yaw"]))
@@ -598,6 +608,17 @@ def compute(db):
             speed = _vt_SPEED
         step = min(speed * dt, dist)
         new_pos = (cx + ux * step, cy + uy * step)
+        # 보행자 보호 (2026-11-03): 우회전 후 지나는 횡단보도의 보행자 신호가 녹색(점멸 포함)이면 앞 범퍼가
+        # 횡단보도(+여유)에 닿기 직전에 정지하고, 녹색이 끝나면 통과. 이미 들어선 뒤에는 멈추지 않음.
+        # 로봇 위치와 무관하게 신호만으로 정해지므로 모든 판단 방법이 같은 배경 교통을 받는다.
+        yc = cfg.get("yield_crosswalk")
+        if yc and not st.get("crosswalk_entered", False):
+            front_now = (cx + ux * cfg["half_length"], cy + uy * cfg["half_length"])
+            front_next = (new_pos[0] + ux * cfg["half_length"], new_pos[1] + uy * cfg["half_length"])
+            if _vt_in_rect(*front_now, yc["rect"], yc["margin"]):
+                st["crosswalk_entered"] = True
+            elif _vt_in_rect(*front_next, yc["rect"], yc["margin"]) and yc["signal"] in active_peds:
+                continue
         t_op.Set(Gf.Vec3d(new_pos[0], new_pos[1], st["z"]))
         positions[path] = new_pos
         if r_op is not None:

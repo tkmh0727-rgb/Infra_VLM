@@ -29,9 +29,16 @@ LENS_BASE = "/World/Infrastructure/TrafficSignalLenses"
 # following the same delete_object+create_action_graph recreation pattern
 # used throughout this session) recreate this ScriptNode's Action Graph --
 # a plain Stop/Play does not reliably pick up an edited script file here.
-GREEN_DURATION = 50.0
-YELLOW_DURATION = 4.0
-PHASE_DURATION = GREEN_DURATION + YELLOW_DURATION
+# 2026-10-29 (사용자 결정): 실제 교차로 수준으로 현시마다 30 s = 녹색 25 + 황색 3 + 전적색 2, 주기 120 s.
+# 보행자 신호는 자기 현시(4현시) 시작과 함께 PED_GREEN_DURATION 동안 녹색, 끝의 PED_FLASH_S는 점멸.
+# 차량 황색·전적색 동안 보행자는 적색. (이전: 녹색 50 + 황색 4, 보행자 54 s 녹색, 주기 216 s)
+# 이 값을 바꾸면 scenarios/common.yaml signal 항목도 같이 바꿀 것 (시나리오 도구들이 거기서 읽음).
+GREEN_DURATION = 25.0
+YELLOW_DURATION = 3.0
+ALL_RED_DURATION = 2.0
+PHASE_DURATION = GREEN_DURATION + YELLOW_DURATION + ALL_RED_DURATION
+PED_GREEN_DURATION = 25.0
+PED_FLASH_S = 6.0
 
 PHASES = [
     ["Vehicle_South"],
@@ -75,8 +82,8 @@ PED_RED_DIFFUSE_ON = Gf.Vec3f(0.30, 0.12, 0.12)
 
 # SPaT(Signal Phase and Timing): 각 신호의 현재 상태와 다음 변경까지 남은 시간(sim 초)을
 # std_msgs/String(JSON)으로 발행. 인프라 정보로서 crossing_manager가 GO/WAIT 판단에 쓴다.
-#   {"t": 누적 시간, "cycle_t": 주기 내 시간, "phase": 1-4, "sub_state": "green"|"yellow",
-#    "signals": {"Pedestrian_South": {"state": "GREEN"|"YELLOW"|"RED", "remaining": 초}, ...}}
+#   {"t": 누적 시간, "cycle_t": 주기 내 시간, "phase": 1-4, "sub_state": "green"|"yellow"|"allred",
+#    "signals": {"Pedestrian_South": {"state": "GREEN"|"YELLOW"|"RED", "remaining": 초, "flashing": bool}, ...}}
 SPAT_TOPIC = "/infra/spat"
 SPAT_PERIOD = 0.1  # sim 초
 
@@ -112,22 +119,37 @@ def _p8_spat_publisher():
     return cache.pub, cache.msg_type
 
 
+def _p8_sub_state(t_in_phase):
+    if t_in_phase < GREEN_DURATION:
+        return "green"
+    if t_in_phase < GREEN_DURATION + YELLOW_DURATION:
+        return "yellow"
+    return "allred"
+
+
 def _p8_build_spat(phase_idx, t, t_in_phase, sub_state):
     signals = {}
+    n = len(PHASES)
     for name in ALL_SIGNALS:
         k = next(i for i, ph in enumerate(PHASES) if name in ph)
-        if k == phase_idx:
-            if name.startswith("Pedestrian"):
-                # 보행자 신호는 차량 황색 4초 동안에도 녹색 유지
-                state, remaining = "GREEN", PHASE_DURATION - t_in_phase
-            elif sub_state == "green":
-                state, remaining = "GREEN", GREEN_DURATION - t_in_phase
+        # 적색일 때 남은 시간 = 자기 현시 시작까지 (자기 현시의 전적색이면 다음 주기의 자기 현시까지)
+        to_own = ((k - phase_idx) % n) * PHASE_DURATION - t_in_phase
+        if to_own <= 0:
+            to_own += n * PHASE_DURATION
+        flashing = False
+        if name.startswith("Pedestrian"):
+            if k == phase_idx and t_in_phase < PED_GREEN_DURATION:
+                state, remaining = "GREEN", PED_GREEN_DURATION - t_in_phase
+                flashing = remaining <= PED_FLASH_S
             else:
-                state, remaining = "YELLOW", PHASE_DURATION - t_in_phase
+                state, remaining = "RED", to_own
+        elif k == phase_idx and sub_state == "green":
+            state, remaining = "GREEN", GREEN_DURATION - t_in_phase
+        elif k == phase_idx and sub_state == "yellow":
+            state, remaining = "YELLOW", GREEN_DURATION + YELLOW_DURATION - t_in_phase
         else:
-            state = "RED"
-            remaining = ((k - phase_idx) % len(PHASES)) * PHASE_DURATION - t_in_phase
-        signals[name] = {"state": state, "remaining": round(remaining, 2)}
+            state, remaining = "RED", to_own
+        signals[name] = {"state": state, "remaining": round(remaining, 2), "flashing": flashing}
     return {"t": round(_p8_elapsed, 3), "cycle_t": round(t, 3), "phase": phase_idx + 1,
             "sub_state": sub_state, "signals": signals}
 
@@ -241,7 +263,7 @@ def compute(db):
     t = _p8_elapsed % cycle_len
     phase_idx = int(t // PHASE_DURATION)
     t_in_phase = t - phase_idx * PHASE_DURATION
-    sub_state = "yellow" if t_in_phase >= GREEN_DURATION else "green"
+    sub_state = _p8_sub_state(t_in_phase)
 
     stage = omni.usd.get_context().get_stage()
     debug_prim = stage.GetPrimAtPath(BASE)
@@ -253,8 +275,11 @@ def compute(db):
             attr.Set(val)
 
     active_set = set(PHASES[phase_idx])
-    active_vehicles = {n for n in active_set if n.startswith("Vehicle")}
-    active_peds = {n for n in active_set if n.startswith("Pedestrian")}
+    # 전적색이면 차량 게이트를 닫고 (vehicle_traffic_controller는 green/yellow만 진행), 보행자는 자기 녹색 시간 안에서만
+    active_vehicles = {n for n in active_set if n.startswith("Vehicle")} if sub_state != "allred" else set()
+    ped_on = t_in_phase < PED_GREEN_DURATION
+    ped_flash_off = ped_on and PED_GREEN_DURATION - t_in_phase <= PED_FLASH_S and int(t_in_phase * 2) % 2 == 1
+    active_peds = {n for n in active_set if n.startswith("Pedestrian")} if ped_on else set()
 
     # exposed for other independent ScriptNodes (e.g. vehicle_traffic_controller.py) to
     # gate on -- written every tick (not just on state change) so a freshly-attached
@@ -263,6 +288,8 @@ def compute(db):
         for attr_name, val in [
             ("debug:active_vehicles", ",".join(sorted(active_vehicles))),
             ("debug:sub_state", sub_state),
+            # 보행자 녹색(점멸 포함) 신호 이름. 우회전 차량의 횡단보도 앞 정지(vehicle_traffic_controller)가 읽음
+            ("debug:active_peds", ",".join(sorted(active_peds))),
         ]:
             attr = debug_prim.GetAttribute(attr_name)
             if not attr.IsValid():
@@ -277,7 +304,7 @@ def compute(db):
             import json
             pub.publish(msg_type(data=json.dumps(_p8_build_spat(phase_idx, t, t_in_phase, sub_state))))
 
-    state = (phase_idx, sub_state)
+    state = (phase_idx, sub_state, ped_on, ped_flash_off)  # 점멸은 0.5 s마다 켜고 끔
     if state == _p8_last_state:
         return True
     _p8_last_state = state
@@ -285,14 +312,15 @@ def compute(db):
     for name in ALL_SIGNALS:
         if name.startswith("Pedestrian"):
             is_active = name in active_peds
+            lit = is_active and not ped_flash_off  # 점멸 중 꺼진 반주기에는 녹색·적색 모두 끔
             red_shader = _p8_get_ped_shader(stage, name, "Red")
             green_shader = _p8_get_ped_shader(stage, name, "Green")
             if red_shader is not None:
                 red_shader.GetInput("emissive_intensity").Set(PED_EMISSIVE_OFF if is_active else PED_RED_EMISSIVE_ON)
                 red_shader.GetInput("diffuse_color_constant").Set(PED_DIFFUSE_OFF if is_active else PED_RED_DIFFUSE_ON)
             if green_shader is not None:
-                green_shader.GetInput("emissive_intensity").Set(PED_GREEN_EMISSIVE_ON if is_active else PED_EMISSIVE_OFF)
-                green_shader.GetInput("diffuse_color_constant").Set(PED_GREEN_DIFFUSE_ON if is_active else PED_DIFFUSE_OFF)
+                green_shader.GetInput("emissive_intensity").Set(PED_GREEN_EMISSIVE_ON if lit else PED_EMISSIVE_OFF)
+                green_shader.GetInput("diffuse_color_constant").Set(PED_GREEN_DIFFUSE_ON if lit else PED_DIFFUSE_OFF)
             continue
 
         is_green = name in active_vehicles and sub_state == "green"
@@ -312,5 +340,6 @@ def compute(db):
             yellow_shader.GetInput("emissiveColor").Set(YELLOW_EMISSIVE_ON if is_yellow else YELLOW_EMISSIVE_OFF)
             yellow_shader.GetInput("diffuseColor").Set(YELLOW_DIFFUSE_ON if is_yellow else YELLOW_DIFFUSE_OFF)
 
-    print(f"[phase8_traffic_light_phases] phase {phase_idx + 1}/4 [{sub_state}] -> vehicles: {sorted(active_vehicles)}")
+    if not ped_flash_off and _p8_last_state is not None:
+        print(f"[phase8_traffic_light_phases] phase {phase_idx + 1}/4 [{sub_state}] -> vehicles: {sorted(active_vehicles)}")
     return True

@@ -28,8 +28,6 @@ import omni.usd
 from pxr import Sdf, Usd, UsdGeom
 
 ROBOT_BASE = "/World/Delivery_Robot/base_footprint"
-CYCLE = 216.0
-PED_GREEN_START = 162.0
 RED_LEAD_S = 0.2  # 녹색 끝 0.2초 전으로 옮김 -> 곧바로 빨간불
 
 
@@ -66,6 +64,28 @@ def status():
     return dict(_cache().state)
 
 
+def signal_plan():
+    """신호 컨트롤러(phase8)가 실제로 쓰는 값에서 (주기, 보행자 녹색 시작, 보행자 녹색 끝). 2026-10-29에 현시를
+    30 s(녹 25 + 황 3 + 전적색 2)로 바꾸면서 여기 박아 둔 216/162가 어긋나지 않게 직접 읽도록 함."""
+    try:
+        g = _phase_globals()
+    except RuntimeError:
+        # Isaac을 새로 띄워 아직 Play 전이면 ScriptNode 전역이 없음 -> 파일에서 상수 대입문만 읽음.
+        # 파일을 통째로 exec하면 _p8_reset_state 함수 사본이 생겨 _phase_globals/signal_time_jump가
+        # 실제 컨트롤러 대신 그 사본을 찾을 수 있어서 상수만 ast로 평가한다.
+        import ast
+        p = "/home/tupa/infra_vlm_isaacsim/isaac_sim/scripts/phase8_traffic_light_phases.py"
+        g = {}
+        for node in ast.parse(open(p, encoding="utf-8").read()).body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                    and node.targets[0].id in ("GREEN_DURATION", "YELLOW_DURATION", "ALL_RED_DURATION",
+                                               "PHASE_DURATION", "PED_GREEN_DURATION", "PHASES"):
+                g[node.targets[0].id] = eval(compile(ast.Expression(node.value), p, "eval"), {}, dict(g))
+    k = next(i for i, ph in enumerate(g["PHASES"]) if "Pedestrian_South" in ph)
+    start = k * g["PHASE_DURATION"]
+    return g["PHASE_DURATION"] * len(g["PHASES"]), start, start + g["PED_GREEN_DURATION"]
+
+
 def arm_red_mid_crossing(trigger_x=0.0, red_lead_s=RED_LEAD_S):
     c = _cache()
     c.state = {"armed_trigger_x": trigger_x, "fired": False}
@@ -76,10 +96,11 @@ def arm_red_mid_crossing(trigger_x=0.0, red_lead_s=RED_LEAD_S):
             t = g["_p8_elapsed"]
             if t is None:  # Play 직후 첫 프레임 전
                 return
-            in_ped_green = (t % CYCLE) >= PED_GREEN_START
+            cycle, ped_start, ped_end = signal_plan()
+            in_ped_green = ped_start <= (t % cycle) < ped_end
             x = _robot_x()
             if in_ped_green and x <= trigger_x:
-                new_t = (t // CYCLE) * CYCLE + CYCLE - red_lead_s
+                new_t = (t // cycle) * cycle + ped_end - red_lead_s
                 g["_p8_elapsed"] = new_t
                 c.state.update(fired=True, robot_x=round(x, 3), elapsed_before=round(t, 2),
                                elapsed_after=round(new_t, 2))
@@ -113,7 +134,8 @@ def setup_start_state(remaining_green_s=6.0):
     import omni.timeline
     if not omni.timeline.get_timeline_interface().is_stopped():
         print("[scenario_signal_trigger] Stop 상태에서 호출해야 시작 시점이 적용됨")
-    _set_signal_attr("signal:start_offset", CYCLE - remaining_green_s, Sdf.ValueTypeNames.Double)
+    _, _, ped_end = signal_plan()
+    _set_signal_attr("signal:start_offset", ped_end - remaining_green_s, Sdf.ValueTypeNames.Double)
     _set_signal_attr("signal:freeze", True, Sdf.ValueTypeNames.Bool)
     print(f"[scenario_signal_trigger] 다음 Play: 보행자 녹색 {remaining_green_s}s 남은 시점에서 정지 상태로 시작")
 
@@ -144,3 +166,22 @@ def arm_unfreeze_on_robot_move(min_move_m=0.05, unfreeze_at_x=None):
         on_update, name="scenario_signal_unfreeze")
     cond = f"world x <= {unfreeze_at_x}" if unfreeze_at_x is not None else f"{min_move_m} m 이동"
     print(f"[scenario_signal_trigger] 준비: 로봇 {cond}이면 신호 시간 재개 (시작 x={start_x:.2f})")
+
+
+def setup_episode_start(preroll_s=8.0):
+    """공통 시계: Stop 상태에서 호출. 다음 Play가 보행자 녹색 시작 preroll_s 전(보행자 적색)에서 멈춘 채 시작.
+    시간은 로봇 움직임이 아니라 start_episode_clock이 재개한다 (모든 방법이 같은 신호·차량 시간표를 받게)."""
+    _, ped_start, _ = signal_plan()
+    _set_signal_attr("signal:start_offset", ped_start - preroll_s, Sdf.ValueTypeNames.Double)
+    _set_signal_attr("signal:freeze", True, Sdf.ValueTypeNames.Bool)
+    print(f"[scenario_signal_trigger] 다음 Play: 보행자 녹색 {preroll_s}s 전에서 정지 상태로 시작")
+
+
+def start_episode_clock(now, preroll_s):
+    """신호 시간을 재개하고 시계 시작 시각을 남긴다. 보행자 녹색 시작 = now + preroll_s (타임라인 시간)."""
+    c = _cache()
+    c.sub = None
+    _set_signal_attr("signal:freeze", False, Sdf.ValueTypeNames.Bool)
+    c.state = {"mode": "episode_clock", "fired": True, "t0": round(now, 3),
+               "green_t": round(now + preroll_s, 3), "preroll_s": preroll_s}
+    return dict(c.state)

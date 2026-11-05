@@ -7,7 +7,7 @@
   ns["place_vehicle"](d)         # V01을 S2 우회전 경로 위, 횡단보도 진입점 기준 경로 거리 d(m)에 둠. None이면 숨김
   ns["gt_snapshot"]()            # 신호 시간, 모든 차량·보행자 위치(world), 로봇 위치(world)
 
-신호 시간 (주기 216 s, phase8_traffic_light_phases): 보행자 녹색은 t ∈ [162, 216), 남은 시간 = 216 - t.
+신호 시간: scenarios/common.yaml signal (2026-10-29~ 주기 120 s, 보행자 녹색 t ∈ [90, 115), 남은 시간 = 115 - t).
 """
 
 import math
@@ -147,3 +147,39 @@ def gt_snapshot():
             out.setdefault("vehicles" if kind == "vehicle" else "pedestrians", []).append(item)
     out["robot_world"] = _world_pose(stage.GetPrimAtPath(ROBOT_BASE))
     return out
+
+
+# ---------------------------------------------------------------- 데이터셋 v2 에피소드 (scenarios/build_dataset_v2.py)
+# Play 중에 Stop 없이 에피소드를 바꾼다: 이전 차량 구동기 해제 -> 안 쓰는 시나리오 차량 숨김 -> 신호를 "보행자 녹색
+# green_left_s 남음"에 고정 -> 차량을 시작 위치에 두고 구동기 준비. trigger()가 "로봇 출발"을 흉내 내 차량 시계와
+# 신호를 동시에 시작한다. 로봇은 움직이지 않는다 (출발 위치에서의 진입 판단 데이터).
+
+def setup_episode(cfg):
+    import sys
+    for mod in ("_scenario_s2_vehicle", "_scenario_vehicles"):
+        if sys.modules.get(mod) is not None:
+            sys.modules[mod].sub = None
+    sv = _load("scenario_vehicles.py")
+    used = {v["prim"] for v in (cfg.get("actors") or {}).get("vehicles", []) if v.get("enabled", True) is not False}
+    for path in ("/World/Actors/Vehicles/Occluder_Ambulance", V01):
+        if path not in used:
+            sv["hide"](path)
+    trig = _load("scenario_signal_trigger.py")
+    _, _, ped_end = trig["signal_plan"]()
+    set_signal(ped_end - float(cfg["green_left_s"]))
+    armed = None
+    if cfg.get("actors"):
+        armed = sv["arm"](dict(cfg["actors"], world_to_map=cfg["world_to_map"]))
+    return {"armed": armed, "signal_t": ped_end - float(cfg["green_left_s"])}
+
+
+def trigger():
+    import sys
+    t = omni.timeline.get_timeline_interface().get_current_time()
+    c = sys.modules.get("_scenario_vehicles")
+    if c is not None and c.state:
+        c.state["trigger_t"], c.state["fired"] = t, True
+    attr = omni.usd.get_context().get_stage().GetPrimAtPath(SIGNALS).GetAttribute("signal:freeze")
+    if attr and attr.IsValid():
+        attr.Set(False)
+    return {"trigger_t": t}

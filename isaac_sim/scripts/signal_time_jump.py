@@ -15,7 +15,7 @@ Isaac Sim MCP execute_script에서:
 import gc
 import types
 
-PED_GREEN_START = 162.0  # phase 4 시작 (주기 216 s)
+PED_GREEN_START = 90.0  # 4현시 시작 (주기 120 s, 2026-10-29~). scenarios/common.yaml signal과 같게
 LEAD_S = 5.0
 
 
