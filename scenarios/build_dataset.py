@@ -44,7 +44,6 @@ sys.path.insert(0, os.path.join(REPO, "scenarios"))
 import run_trial as rt  # noqa: E402
 import vlm_context as vc  # noqa: E402
 
-CYCLE, PED_GREEN_START = 216.0, 162.0
 HALF_LEN, HALF_WID = 2.237, 0.95  # sedan03 (scenario_s2_vehicle.py와 같음)
 SCENE = f"{REPO}/isaac_sim/scripts/dataset_scene.py"
 
@@ -95,11 +94,12 @@ def isaac_scene(isaac, body):
     return json.loads(line[-1][2:]) if line else None
 
 
-def signal_t(kind, value):
+def signal_t(sig, kind, value):
+    """sig = common.yaml signal 항목. ped_green: 보행자 녹색 남은 시간, ped_red: 보행자 녹색까지 남은 시간."""
     if kind == "ped_green":
-        assert 0 < value <= CYCLE - PED_GREEN_START, value
-        return CYCLE - value
-    return PED_GREEN_START - value  # ped_red: 보행자 녹색까지 남은 시간
+        assert 0 < value <= sig["ped_green_end_s"] - sig["ped_green_start_s"], value
+        return sig["ped_green_end_s"] - value
+    return (sig["ped_green_start_s"] - value) % sig["cycle_s"]
 
 
 def vehicle_footprint_map(common, x, y, yaw_deg):
@@ -170,7 +170,8 @@ def main():
 
     # 1) 장면 준비: S2 조건(배경 교통 끔, 신호 정지) + 두 번 시작 (첫 Play articulation 문제)
     if not a.no_prepare:
-        prep_cfg = {"green_left_s": 45.0, "cycle_s": common["signal"]["cycle_s"], "vehicles_enabled": False,
+        prep_cfg = {"green_left_s": 20.0, "cycle_s": common["signal"]["cycle_s"],
+                    "ped_green_end_s": common["signal"]["ped_green_end_s"], "vehicles_enabled": False,
                     "unfreeze": "none", "root_prim": common["robot"]["root_prim"],
                     "nominal_start": common["robot"]["nominal_start"],
                     "jitter": {"dx": 0.0, "dy": 0.0, "dyaw_deg": 0.0}, "world_to_map": common["sim_eval"],
@@ -209,7 +210,7 @@ def main():
                 n += 1
                 sid = f"{scen.split('_')[0]}_{n:04d}"
                 d = None if veh == "none" else float(veh)
-                placed = isaac_scene(isaac, f"ns['set_signal']({signal_t(kind, val)})\n"
+                placed = isaac_scene(isaac, f"ns['set_signal']({signal_t(common['signal'], kind, val)})\n"
                                             f"r=ns['place_vehicle']({d!r}, {m})\nprint('@@'+json.dumps(r))")
                 img_msg, spat = cap.wait_frames(cfg["capture"]["settle_frames"] + 1)
                 gt_raw = isaac_scene(isaac, "print('@@'+json.dumps(ns['gt_snapshot']()))")

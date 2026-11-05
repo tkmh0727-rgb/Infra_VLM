@@ -6,7 +6,7 @@ dataset: infra_vlm_v1
 out_root: /media/tupa/SAMSUNG/infra_vlm_data/datasets
 intersection_map: configs/dero_intersection_map.yaml
 crosswalk_id: CW_N
-robot: {state: WAIT, robot_extent: [0.65, 0.68], nominal_speed_mps: 0.38}
+robot: {state: WAIT, robot_extent: [0.65, 0.68], nominal_speed_mps: 0.38}   # v1은 이전 속도(0.38)로 만든 것
 
 # 정답 GO/WAIT 규칙 (Safety Shield + S2 GT 위험 판정과 같은 기준)
 #   GO  <=> 보행자 신호 GREEN

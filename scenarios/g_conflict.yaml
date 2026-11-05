@@ -1,0 +1,126 @@
+# G 계열 (기하 충돌): 차량 위치·속도·타이밍으로 정답이 정해지는 경우. 공통 시계(보행자 녹색 10.5 s 전 시작),
+# 차량 출발은 보행자 녹색 시작 기준 t_start. 같은 반복 번호면 경우끼리 같은 접근(출발 시각·속도)을 공유해
+# G1/G2/G3(같은 접근, 행동만 다름), G6/G7(첫 차 같음, 둘째 차만 다름)을 짝지어 비교한다.
+# 우회전 차량(RTE)은 EastWest_East 서행 차로 -> NorthSouth 북행으로 로봇 횡단보도 동쪽 절반을 지난다.
+
+scenario: G_conflict
+extends: common.yaml
+
+situation:
+  title: G 기하 충돌
+  summary: >-
+    보행자 녹색이 켜지는 동안 우회전 차량이 로봇 횡단보도로 다가온다. 같은 접근에서 차량이 그대로 진입하는지,
+    서행하며 진입하는지, 횡단보도 앞에 멈추는지(보행자 보호 의무 준수), 또는 횡단보도를 지나지 않는지에 따라
+    정답이 달라진다.
+  actors: V01 우회전(또는 직진) 승용차, G6/G7은 둘째 차 V02
+  check: 차량의 실제 충돌 여부에 맞춰 대기/횡단하는지
+  expected: G1·G2·G6 WAIT(차량 통과 대기), G3·G4·G5·G7 GO
+  cases:
+    0: G1 보이는 충돌 접근 (일정 속도로 우회전 진입)
+    1: G2 같은 접근, 감속 후 서행으로 진입
+    2: G3 같은 접근, 횡단보도 앞에서 정지 (보행자 녹색 동안 대기)
+    3: G4 비충돌 (같은 차로에서 교차로 직진, 횡단보도를 지나지 않음)
+    4: G5 이탈 중 (녹색 전에 출발해 녹색 직후 횡단보도를 빠져나감)
+    5: G6 첫 차 이탈 중 + 둘째 차 충돌 접근
+    6: G7 첫 차 이탈 중 + 둘째 차 직진 (비충돌)
+
+condition:
+  name: case
+  id: G
+  values: [0, 1, 2, 3, 4, 5, 6]
+  quick_values: [0, 1, 2, 3, 4, 5, 6]
+  labels: {0: G1_conflict, 1: G2_slow_proceed, 2: G3_comply_stop, 3: G4_straight, 4: G5_leaving,
+           5: G6_second_conflict, 6: G7_second_straight}
+  apply:
+    1:
+      V01:
+        # 1.0 m/s로 진입 5 m 앞부터 10 m 뒤까지 서행 -> 녹색 + 8.5-9.3 s에야 횡단보도를 비워 남은 녹색(약 16 s) <
+        # 필요 시간(약 19 s)이라 끝까지 WAIT. 2026-11-04: 도착 시각을 당긴 뒤 예전 1.5 m/s, [-8, 3]이면 녹색 + 4 s에
+        # 비워 정답 정보(G)도 그 뒤 건넜음 (WAIT 셀이 아니게 됨)
+        profile: {type: slow, slow_mps: 1.0, from_m: -5.0, to_m: 10.0, decel_mps2: 2.5, accel_mps2: 2.0}
+    2:
+      V01:
+        # 정지 위치는 위험 판정 여유(crosswalk_margin_m 1.0) 밖. 1.0이면 정지 직전까지 여유 구역 진입으로 위험 표시돼
+        # 정답 정보(G)도 녹색 기회를 놓침 (2026-11-03 점검)
+        profile: {type: comply, stop_before_m: 1.5, decel_mps2: 2.5, accel_mps2: 2.0}
+    3:
+      V01:
+        # 서쪽 EastWest 도로는 동쪽보다 3 m 남쪽 (어긋난 교차로, world y -4.6..1.6, 서행 차로 중심 y 0). 예전 y 3 직진은
+        # 교차로를 지나 북서쪽 모서리 인도 위로 감 (2026-11-05 발견). 교차로 안에서 y 3 -> 0으로 차로를 옮김
+        path: [[16.0, 3.0], [6.0, 3.0], ["Q", 4.0, 3.0, 2.0, 1.5], ["Q", 0.0, 0.0, -2.0, 0.0], [-29.5, 0.0]]
+    5:
+      V02: {enabled: true}
+    6:
+      V02: {enabled: true, path: [[22.0, 3.0], [6.0, 3.0], ["Q", 4.0, 3.0, 2.0, 1.5], ["Q", 0.0, 0.0, -2.0, 0.0], [-29.5, 0.0]]}
+  apply_after:      # 무작위 도착 시각 뒤에 덮어씀: 첫 차는 녹색 6 s 전 출발 (녹색 직후 이탈 중)
+    4:
+      V01: {t_start: -6.0, t_edge: null}
+    5:
+      V01: {t_start: -6.0, t_edge: null}
+    6:
+      V01: {t_start: -6.0, t_edge: null}
+
+randomize_shared_across_cases: true
+randomize:
+  # V01은 출발 시각 대신 횡단보도 도착 시각(일정 속도 기준, 녹색 기준)을 뽑는다 (2026-11-04). 교차로 카메라는 진입
+  # 약 4.5 m 앞부터만 차량을 보므로, 예전 t_start [1, 3]에서는 판단 시점(녹색 + 약 1.2 s)에 차량이 화면 밖이라
+  # 카메라 방법(M2+/M4/M6)은 모두 맞힐 수 없었음. [1.0, 1.8]이면 판단 시점에 차량이 화면 안에서 접근(G1/G2),
+  # 정지 중(G3), 앞 차로 통과 중(G4)이다. G3은 녹색 시작 때 정지 가능한 거리(3.5 m 이상)에 있음
+  actors.V01.t_edge: {uniform: [1.0, 1.8]}
+  actors.V01.speed_mps: {uniform: [3.5, 4.5]}
+  actors.V02.t_start: {uniform: [1, 3]}
+  actors.V02.speed_mps: {uniform: [3.5, 4.5]}
+
+unfreeze: episode_clock
+episode_preroll_s: 10.5   # G2 서행 차량이 도착 시각(녹색 + 1.0 s)에 맞추려면 녹색 9.4 s 전 출발 (2026-11-04)
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}
+
+actors:
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles:
+    - id: V01
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      start: [16.0, 3.0]
+      t_edge: 1.4                 # 횡단보도 도착 시각 (randomize가 덮어씀, 출발 시각은 scenario_vehicles가 계산)
+      speed_mps: 4.0
+    - id: V02
+      enabled: false
+      prim: /World/Actors/Vehicles/Vehicle_Moving_03
+      half_len: 2.065
+      half_wid: 0.95
+      height: 1.5
+      start: [22.0, 3.0]          # V01 뒤 같은 차로
+      t_start: 2.0
+      speed_mps: 4.0
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}
+  # 본실험 방법 (docs/experiment_design.md 2절). 진입 후 Nav2·LiDAR 회피는 공통
+  M2P: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+        hazard_topic: /infra/det/hazard, perception: det}                    # VLM 없음 (검출 + 추적 + 점유 예측)
+  M4: {decision_mode: vlm, clear_on_red: true, start_mode: wait_at_start, hazard_source: none,
+       perception: vlm_decider,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}                                              # VLM 판단자 (SPaT 포함, Shield 재검사)
+  M6: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm,
+       hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}           # VLM 인식기 + SPaT 규칙
+  quick_methods: [N, G]
+
+repeats: 1
+
+expected:
+  behavior: {0: WAIT, 1: WAIT, 2: GO, 3: GO, 4: GO, 5: WAIT, 6: GO}
+
+limits:
+  continue_after_green_end: false
+  trial_wall_timeout_s: 900

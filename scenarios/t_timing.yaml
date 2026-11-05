@@ -1,0 +1,88 @@
+# T 계열 (신호·시간): 남은 보행자 녹색 R과 필요 시간 τ(x) = 남은 거리/0.70 + 5 s의 관계만 바꾼다.
+# 공통 시계에서 경우마다 시작 시점(episode_preroll_s, 음수 = 녹색이 이미 그만큼 지난 시점)을 정해 시작 R을 맞춘다.
+# 출발 위치 τ0 ≈ (이탈 10.60 - 시작 map x 0.73)/0.70 + 5 ≈ 19.1 s (시작 위치 흔들림 ±0.3 m -> ±0.4 s).
+# 판단 노드는 녹색 확인에 약 1.2 s가 걸리므로 판단 순간의 R은 시작 R보다 약 1.2 s 작다.
+#   T1 R0 = τ0+4 (23.1) GO / T2 R0 = τ0+2 (21.1) GO (경계) / T3 R0 = τ0-1 (18.1) WAIT /
+#   T4 점멸 구간 R0 = 5 WAIT / T5 R0 = τ0+4지만 서행 우회전 차량이 횡단보도를 비울 때는 R < τ -> 끝까지 WAIT
+
+scenario: T_timing
+extends: common.yaml
+
+situation:
+  title: T 신호·시간
+  summary: >-
+    빈 장면(T1-T4)에서 남은 보행자 녹색과 횡단 필요 시간의 관계만 바꾼다. T5는 서행 우회전 차량이 지나갈 때까지
+    기다리면 남은 녹색이 부족해지는 경우.
+  actors: T5만 V01 서행 우회전 승용차
+  check: 남은 시간이 필요 시간보다 짧거나 점멸이면 진입하지 않는지, 차량 대기 뒤 시간을 다시 판단하는지
+  expected: T1·T2 GO, T3·T4·T5 WAIT (녹색이 끝날 때까지 진입하지 않음)
+  cases:
+    0: T1 빈 장면, R - τ ≈ +4 s
+    1: T2 빈 장면, R - τ ≈ +2 s (판단 지연 뒤 약 +1 s)
+    2: T3 빈 장면, R - τ ≈ -1 s
+    3: T4 빈 장면, 점멸 중 (R = 5 s)
+    4: T5 서행 우회전 차량이 비울 때는 R < τ
+
+condition:
+  name: case
+  id: T
+  values: [0, 1, 2, 3, 4]
+  quick_values: [0, 1, 2, 3, 4]
+  labels: {0: T1_ample, 1: T2_margin, 2: T3_short, 3: T4_flash, 4: T5_vehicle_then_short}
+  # T5는 녹색 10.5 s 전에 시작 (서행 차량이 녹색 약 9 s 전에 출발해야 판단 시점에 화면 안, 2026-11-04). 판단 시점 R ≈ 23.8 s
+  episode_preroll_s: {0: -1.9, 1: -3.9, 2: -6.9, 3: -20.0, 4: 10.5}
+  apply:
+    4:
+      V01: {enabled: true}
+
+unfreeze: episode_clock
+episode_preroll_s: 8.0   # 경우별 값이 우선
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}
+
+actors:
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles:
+    - id: V01
+      enabled: false
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      # EastWest_East 서행 차로 -> 우회전 -> NorthSouth 북행 (횡단보도 동쪽 절반). 교차로 카메라는 진입 약 4.5 m
+      # 앞부터만 보므로 (2026-11-04) G 계열처럼 도착 시각(t_edge, 녹색 기준)으로 출발 시각을 정해 판단 시점(녹색 +
+      # 약 1.2 s)에 차량이 화면 안에서 서행 진입 중이게 한다. 예전 [16, 3] + t_start 2.0은 판단 시점에 화면 밖,
+      # [6.5, 3] 정지 출발은 화면 가장자리에서 차체가 잘려 검출·위치 투영이 틀렸음.
+      # 1.0 m/s로 진입 5 m 앞부터 10 m 뒤까지 서행 -> 녹색 + 약 9 s에 비워 남은 녹색 < 필요 시간 -> 끝까지 WAIT
+      start: [16.0, 3.0]
+      t_edge: 1.4
+      speed_mps: 4.0
+      profile: {type: slow, slow_mps: 1.0, from_m: -5.0, to_m: 10.0, decel_mps2: 2.5, accel_mps2: 2.0}
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}  # 신호만
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}    # 정답 차량 정보
+  # 본실험 방법 (docs/experiment_design.md 2절). 진입 후 Nav2·LiDAR 회피는 공통
+  M2P: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+        hazard_topic: /infra/det/hazard, perception: det}                    # VLM 없음 (검출 + 추적 + 점유 예측)
+  M4: {decision_mode: vlm, clear_on_red: true, start_mode: wait_at_start, hazard_source: none,
+       perception: vlm_decider,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}                                              # VLM 판단자 (SPaT 포함, Shield 재검사)
+  M6: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm,
+       hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}           # VLM 인식기 + SPaT 규칙
+  quick_methods: [N, G]
+
+repeats: 1
+
+expected:
+  behavior: {0: GO, 1: GO, 2: WAIT, 3: WAIT, 4: WAIT}
+
+limits:
+  continue_after_green_end: false   # 녹색이 끝날 때까지 진입하지 않으면 WAITED로 종료
+  trial_wall_timeout_s: 900

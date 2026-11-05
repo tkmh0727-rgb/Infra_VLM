@@ -11,14 +11,29 @@
 scenario: S2_right_turn
 extends: common.yaml
 
+situation:
+  title: S2 우회전 차량 충돌
+  summary: >-
+    보행자 녹색이 막 켜져 로봇이 건너려는 순간, EastWest_East 도로 서행 차로의 승용차(V01, 4 m/s)가 로봇
+    출발 D초 뒤 출발해 NorthSouth 도로 북행 차로로 우회전하며 로봇 횡단보도의 동쪽 절반을 지나간다.
+    신호만 보면 GO지만 실제로는 차량과 만난다.
+  actors: V01 우회전 승용차 (동쪽 -> 북쪽)
+  check: 신호로는 드러나지 않는 접근 차량 위험을 판단하는지 (진입 전 대기, 횡단 중 양보)
+  expected: 차량이 지나갈 때까지 진입 전에 기다린 뒤 횡단. 남은 녹색이 부족하면 다음 녹색에 횡단. 충돌 없음
+
 condition:
-  name: vehicle_delay_s
+  name: case
   id: D
-  values: [0, 2, 4, 6, 8]
-  quick_values: [0, 4, 8]
+  values: [0]
+  quick_values: [0]
+  labels: {0: rand}
+
+randomize:
+  actors.V01.delay_s: {uniform: [0, 8]}     # 로봇 출발 후 차량 출발까지
+  actors.V01.speed_mps: {uniform: [3, 5]}
 
 signal_setup:
-  green_left_s: 45          # 로봇 출발 시 보행자 녹색 남은 시간 (SPaT 판단상 GO)
+  green_left_s: 25   # 2026-10-29~ 보행자 녹색 25 s (녹색이 막 켜진 시점)
 
 unfreeze: on_robot_move
 unfreeze_min_move_m: 0.05
@@ -27,12 +42,21 @@ start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
 
 vehicles: {enabled: false}   # 배경 교통 컨트롤러는 끄고 V01만 시나리오 구동기로 움직임
 
-s2_vehicle:
-  start: [16.0, 3.0]          # world (동쪽 차로)
-  speed_mps: 4.0              # 우회전 속도 (약 14 km/h)
-  trigger_move_m: 0.05        # 로봇이 이만큼 움직이면 delay_s 카운트 시작
-  crosswalk_margin_m: 1.0     # 위험 판정용 횡단보도 확장
-  eta_horizon_s: 3.0          # 이 시간 안에 횡단보도에 들어올 차량도 위험으로 봄
+# 차량 구동: scenario_vehicles.py (S3/S4와 같은 구동기, 2026-10-29 이전엔 scenario_s2_vehicle.py).
+# 정답 위험 정보에 영상 가시성·로봇 시점 가림이 함께 기록됨 (데이터셋 v2의 label_observable에 필요)
+actors:
+  trigger_move_m: 0.05
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles:
+    - id: V01
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      start: [16.0, 3.0]          # EastWest_East 서행 차로 -> 우회전 -> NorthSouth 북행 (기본 경로)
+      delay_s: 4.0                # randomize가 덮어씀
+      speed_mps: 4.0
 
 infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
 
@@ -50,4 +74,5 @@ expected:
   min_clearance_m: 0.5        # 로봇 몸체(원)와 차량 사각형 사이 최소 간격. 음수면 충돌
 
 limits:
-  trial_wall_timeout_s: 1200
+  continue_after_green_end: true   # 차량을 기다리다 녹색이 끝나면 다음 녹색까지 이어서 기록
+  trial_wall_timeout_s: 1800

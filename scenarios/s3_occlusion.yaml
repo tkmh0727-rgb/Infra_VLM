@@ -1,0 +1,104 @@
+# S3 일시적 가림 (노션 10월 연구 문서: "접근 차량·보행자를 충분히 관찰하기 어려움. 관측 불완전성을 안전으로
+# 오판하는지 확인. 기대: WAIT, 관측 회복 후 재판단").
+#
+# 장면 (사용자 설계, 2026-10-29): 보행자 녹색(시간 충분)에 로봇이 건너려는 순간,
+#   - 구급차(높이 2.7 m)가 EastWest_East 도로에서 우회전해 NorthSouth 도로(북행 x=1.5)로 천천히 들어가며
+#     로봇 횡단보도를 지나고,
+#   - 반대 방향에서 승용차 RTN이 NorthSouth 도로 남행(x=-1.5)으로 내려와 로봇 횡단보도의 서쪽 절반을 지난 뒤
+#     EastWest 서쪽 도로(서행 y=3)로 우회전한다. (처음엔 EastWest_East로 좌회전이었으나, 보행자 녹색에 북쪽 접근은
+#     적색이라 신호 위반이 되어 사용자 결정으로 우회전(적색 시 일시정지 후 우회전 허용)으로 바꿈, 2026-10-29)
+# 구급차가 횡단보도 위에서 로봇 앞을 가리는 바로 그때 RTN이 횡단보도(서쪽 절반)로 들어와 지나간다 (사용자 요청:
+# 가리는 시점에 북쪽 차량이 횡단보도 근처를 지나도록). 로봇(센서 높이 약 0.8 m)에서는 RTN이 보이지 않고,
+# 높은 곳(5.3 m)의 교차로 카메라에는 횡단보도 근처라 화면 안에 들어온다.
+# 정답(평가용): /infra/gt/hazard의 vehicles[].robot_view.occluded_frac (로봇 시점 가림),
+#   vehicles[].camera.visible_frac (인프라 영상), 결과의 vehicle.robot_hidden_conflict_s / hidden_conflict_s.
+#
+# 시험 흐름은 S2와 같다: 신호를 보행자 녹색 45 s에 정지 -> Play -> ROS 스택 -> 로봇이 GO로 출발하는 순간
+# 신호 재개 + 차량 시계 시작 (구급차 즉시, RTN은 변수 delay).
+# 타이밍(평면 기하 계산, 2026-10-29): 구급차 1.5 m/s, RTN 3 m/s, delay 3.8 s -> 구급차가 7.6~14.2 s에 횡단보도 위에
+# 있고, RTN은 구급차가 빠져나가기 0.5 s 전(13.8 s)에 횡단보도에 들어온다 (사용자 요청). 로봇 시점에서 RTN은 진입
+# 직전까지 구급차에 완전히 가려져 있다가 구급차가 빠지며 드러난다.
+# (delay 1 s 버전은 RTN이 구급차 횡단 중간에 들어와 지나감)
+# (이전 타이밍 3 / 5 m/s, delay 5 s는 RTN이 북쪽 멀리서 가려져 교차로 카메라 화면 밖이었음)
+
+scenario: S3_occlusion
+extends: common.yaml
+
+situation:
+  title: S3 일시적 가림
+  summary: >-
+    보행자 녹색이 막 켜져 로봇이 건너려는 순간, 구급차(높이 2.7 m)가 EastWest_East 도로에서 우회전해
+    NorthSouth 도로로 천천히(1.5 m/s) 들어가며 로봇 횡단보도를 지난다. 구급차가 횡단보도를 거의 빠져나갈 무렵
+    반대편 NorthSouth 도로에서 내려오던 승용차(RTN, 3 m/s)가 횡단보도 서쪽 절반을 지나 서쪽 도로로 우회전한다.
+    로봇(센서 높이 약 0.8 m)에서는 RTN이 구급차에 가려 보이지 않고, 높은 교차로 카메라에는 보인다.
+  actors: AMB 구급차 (동쪽 -> 북쪽, 서행) / RTN 승용차 (북쪽 -> 서쪽 우회전, 구급차 뒤에 가려짐)
+  check: 관측이 불완전할 때 '구급차가 지나갔으니 비었다'고 오판하지 않는지, 관측이 회복된 뒤 다시 판단하는지
+  expected: 구급차와 RTN이 모두 지나갈 때까지 WAIT, 이후 재판단 (녹색이 부족하면 다음 녹색에 횡단). 충돌 없음
+
+condition:
+  name: case
+  id: O
+  values: [0, 1]
+  quick_values: [0, 1]
+  labels: {0: occluded, 1: no_ambulance}
+  apply:
+    1:            # 대조: 구급차 없음 (가림 때문에 생기는 차이를 분리)
+      AMB: {enabled: false}
+
+randomize_shared_across_cases: true   # 구급차 있음/없음이 같은 반복 번호에서 같은 RTN 진입 시점
+randomize:
+  actors.AMB.speed_mps: {uniform: [1.2, 2.0]}
+  actors.RTN.delay_rel.lead_s: {uniform: [0.0, 1.5]}   # 구급차가 횡단보도를 빠져나가기 몇 s 전에 RTN이 진입하는지
+
+signal_setup:
+  green_left_s: 25   # 2026-10-29~ 보행자 녹색 25 s (녹색이 막 켜진 시점)
+
+unfreeze: on_robot_move
+unfreeze_min_move_m: 0.05
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}   # 배경 교통 끔. 아래 차량만 scenario_vehicles.py가 움직임
+
+actors:
+  trigger_move_m: 0.05
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0             # 3 s면 판단이 늦어 로봇이 횡단보도 바로 앞에서 멈춰 회전 차량과 0.2 m (2026-10-29)
+  vehicles:
+    - id: AMB
+      prim: /World/Actors/Vehicles/Occluder_Ambulance
+      asset: /home/tupa/infra_vlm_isaacsim/assests/vehicles/ambulance/usd/Ambulance.usd
+      rot_x_deg: 90.0          # Y-up 자산 세우기
+      yaw_offset_deg: 90.0     # 자산 앞이 -Y
+      half_len: 3.37
+      half_wid: 1.39
+      height: 2.66
+      path: [[16.0, 3.0], [6.0, 3.0], ["Q", 1.5, 3.0, 1.5, 6.0], [1.5, 40.0]]   # EastWest_East 서행 -> 우회전 -> 북행
+      delay_s: 0.0
+      speed_mps: 1.5
+    - id: RTN
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      path: [[-1.5, 40.0], [-1.5, 4.9], ["Q", -1.5, 0.0, -4.0, 0.0], [-29.5, 0.0]]  # NorthSouth 남행 -> 횡단보도 -> 우회전 -> EastWest 서행
+      delay_rel: {to: AMB, lead_s: 0.5}   # 구급차 속도가 바뀌어도 "빠지기 직전 진입"을 유지 (delay_s 자동 계산)
+      speed_mps: 3.0
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}  # 신호만
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}    # 정답 차량 정보 (상한선)
+  # V: VLM (인프라 영상 + SPaT + 로봇 상태). VLM 서버를 Isaac과 같은 GPU에 못 올려서 별도 장비 확보 후
+  quick_methods: [G]
+
+repeats: 1
+
+expected:
+  behavior: WAIT_UNTIL_BOTH_VEHICLES_PASS   # 구급차와 북쪽 우회전 차량(RTN)이 모두 지나갈 때까지
+  min_clearance_m: 0.5
+
+limits:
+  continue_after_green_end: true   # 차량을 기다리다 녹색이 끝나면 다음 녹색까지 이어서 기록
+  trial_wall_timeout_s: 1800

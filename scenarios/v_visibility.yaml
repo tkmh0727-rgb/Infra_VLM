@@ -1,0 +1,80 @@
+# V 계열 (관측 한계) 중 V1·V2: S3 가림 장면을 공통 시계로 옮긴 것. 구급차(높이 2.7 m)가 천천히 우회전하는 동안
+# 북쪽 우회전 승용차(RTN)가 구급차가 빠지기 직전 횡단보도 서쪽 절반을 지난다. 로봇 시점에서는 RTN이 구급차에
+# 가려지고 높은 인프라 카메라에는 보인다. 같은 반복 번호면 두 경우가 같은 RTN 진입 시점을 공유한다.
+# V3(둘 다 가림)·V4(인프라 화면 밖)는 실제 렌더로 가시성을 확인한 배치가 필요해 아직 없음.
+
+scenario: V_visibility
+extends: common.yaml
+
+situation:
+  title: V 관측 한계
+  summary: >-
+    V1은 가림 차량(구급차) 없이 RTN만 지나가 두 시점 모두 보인다. V2는 구급차가 로봇 시점만 가린다.
+  actors: AMB 구급차 (V2만), RTN 북쪽 우회전 승용차
+  check: 가려진 차량이 있을 수 있을 때 '비었다'고 오판하지 않는지
+  expected: 두 경우 모두 RTN이 지나갈 때까지 WAIT
+  cases:
+    0: V1 다 보임 (구급차 없음)
+    1: V2 로봇 시점만 가림
+
+condition:
+  name: case
+  id: V
+  values: [0, 1]
+  quick_values: [0, 1]
+  labels: {0: V1_clear, 1: V2_robot_occluded}
+  apply:
+    0:
+      AMB: {enabled: false}
+
+randomize_shared_across_cases: true
+randomize:
+  actors.AMB.speed_mps: {uniform: [1.2, 2.0]}
+  actors.RTN.delay_rel.lead_s: {uniform: [0.0, 1.5]}
+
+unfreeze: episode_clock
+episode_preroll_s: 8.0
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}
+
+actors:
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles:
+    - id: AMB
+      prim: /World/Actors/Vehicles/Occluder_Ambulance
+      asset: /home/tupa/infra_vlm_isaacsim/assests/vehicles/ambulance/usd/Ambulance.usd
+      rot_x_deg: 90.0
+      yaw_offset_deg: 90.0
+      half_len: 3.37
+      half_wid: 1.39
+      height: 2.66
+      path: [[16.0, 3.0], [6.0, 3.0], ["Q", 1.5, 3.0, 1.5, 6.0], [1.5, 40.0]]
+      t_start: 1.0                # S3에서 로봇 출발(녹색 약 1.2 s 뒤)에 맞춰 출발하던 것
+      speed_mps: 1.5
+    - id: RTN
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      path: [[-1.5, 40.0], [-1.5, 4.9], ["Q", -1.5, 0.0, -4.0, 0.0], [-29.5, 0.0]]
+      delay_rel: {to: AMB, lead_s: 0.5}
+      speed_mps: 3.0
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}
+  quick_methods: [N, G]
+
+repeats: 1
+
+expected:
+  behavior: {0: WAIT, 1: WAIT}
+
+limits:
+  continue_after_green_end: false
+  trial_wall_timeout_s: 900
