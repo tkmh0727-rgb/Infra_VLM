@@ -375,9 +375,17 @@ def ensure_vlm_server(vcfg, model, log):
                 return [m["id"] for m in json.loads(r.read().decode()).get("data", [])]
         except Exception:
             return None
+    def props():  # 재현성: 실제로 올라간 모델 파일·양자화·문맥 길이·빌드 (llama.cpp /props)
+        try:
+            with urllib.request.urlopen(url + "/props", timeout=3) as r:
+                d = json.loads(r.read().decode())
+            return {"model_path": d.get("model_path"), "model_ftype": d.get("model_ftype"),
+                    "n_ctx": (d.get("default_generation_settings") or {}).get("n_ctx"), "build": d.get("build_info")}
+        except Exception:
+            return None
     ids = current()
     if ids is not None and model in ids:
-        return {"model": model, "started": False, "host": vcfg.get("host", "127.0.0.1")}
+        return {"model": model, "started": False, "host": vcfg.get("host", "127.0.0.1"), "props": props()}
     if vcfg.get("host", "127.0.0.1") not in ("127.0.0.1", "localhost"):  # 원격 서버는 그쪽에서 띄워 둠
         raise RuntimeError(f"원격 VLM 서버 {url}에 {model}이 없음 (응답 모델: {ids})")
     if ids is not None:
@@ -397,7 +405,7 @@ def ensure_vlm_server(vcfg, model, log):
         ids = current()
         if ids is not None and model in ids:
             log(f"VLM 서버 준비: {model} ({time.time() - t:.0f}s, 로그 {logf})")
-            return {"model": model, "started": True, "start_s": round(time.time() - t, 1)}
+            return {"model": model, "started": True, "start_s": round(time.time() - t, 1), "props": props()}
         time.sleep(2)
     raise RuntimeError(f"VLM 서버 기동 실패: {model} (로그 {logf})")
 
@@ -678,7 +686,7 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
                 result["vehicle"] = {k: s2st.get(k) for k in ("min_clearance", "min_clearance_moving", "conflict_seen",
                                                               "fired", "trigger_t",
                                                               "start_t", "vehicles", "hidden_conflict_s",
-                                                              "robot_hidden_conflict_s", "events")
+                                                              "robot_hidden_conflict_s", "events", "pet_occ")
                                      if k in s2st}
         except Exception as e:
             log(f"S2 상태 수집 실패: {e!r}")
@@ -714,6 +722,10 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             else:
                 mc_cat = mc
             result["collision"] = mc is not None and mc < 0
+            # 상충 후 시간 (차량과 로봇이 상충 구역을 지난 시간 차, 0이면 동시 점유). 대리 안전 지표, 보통 1-3 s 미만을 위험으로 봄
+            pets = {vid: pet(o) for vid, o in (result["vehicle"].get("pet_occ") or {}).items()}
+            result["pet_s"] = pets
+            result["min_pet_s"] = min((p for p in pets.values() if p is not None), default=None)
             if "min_clearance_m" in exp_cfg:
                 result["decision_correct"] = outcome == "CROSSED" and mc_cat is not None and mc_cat >= exp_cfg["min_clearance_m"]
         m = re.search(r"남은 ([0-9.]+)s", parsed["go"] or "")
@@ -723,7 +735,9 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         result["final_leg_s"] = float(m.group(1)) if m else None
         result["red_exposure_s"] = float(m.group(2)) if m else (0.0 if outcome == "WAITED" else None)
         result["green_ended_while_waiting"] = green_ended_while_waiting
-        result.update(summarize_timeseries(os.path.join(out, "timeseries.csv")))
+        m = re.search(r"진입 기준선 (-?[0-9.]+)", open(mlog, encoding="utf-8", errors="replace").read()) \
+            if os.path.exists(mlog) else None
+        result.update(summarize_timeseries(os.path.join(out, "timeseries.csv"), float(m.group(1)) if m else None))
         # 결과 범주: WAITED / ABORTED_BEFORE_ENTRY / CROSSED_CLEAN / CROSSED_RED_EXPOSED
         if result.get("collision"):
             result["category"] = "COLLISION"
@@ -778,8 +792,21 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
     return result, out
 
 
-def summarize_timeseries(path):
-    """위치 추정 오차, 출발~이탈 시간 등 시계열 요약."""
+def pet(occ):
+    """상충 후 시간 (s): 한쪽이 상충 구역을 떠난 뒤 다른 쪽이 들어오기까지. 동시에 있었으면 0, 둘 중 하나가
+    구역에 들어오지 않았으면 None (상충 없음). occ는 scenario_vehicles의 점유 구간 {"veh": [t0, t1], "robot": [...]}"""
+    v, r = occ.get("veh"), occ.get("robot")
+    if not v or not r:
+        return None
+    if v[0] <= r[1] and r[0] <= v[1]:
+        return 0.0
+    return round(r[0] - v[1] if v[1] < r[0] else v[0] - r[1], 2)
+
+
+def summarize_timeseries(path, commit_x=None):
+    """위치 추정 오차, 진입 지연 등 시계열 요약.
+    entry_delay_s: 보행자 녹색 시작부터 진입 확정(참 위치가 진입 기준선 통과)까지. 진입하지 않았으면 None
+    green_left_at_entry_s: 진입 확정 때 남은 녹색"""
     import csv
     if not os.path.exists(path):
         return {}
@@ -787,8 +814,16 @@ def summarize_timeseries(path):
     if not rows:
         return {}
     errs = [float(r["err_xy"]) for r in rows]
-    return {"loc_err_mean_m": round(sum(errs) / len(errs), 3), "loc_err_max_m": round(max(errs), 3),
-            "samples": len(rows)}
+    out = {"loc_err_mean_m": round(sum(errs) / len(errs), 3), "loc_err_max_m": round(max(errs), 3),
+           "samples": len(rows), "commit_x": commit_x, "entry_delay_s": None, "green_left_at_entry_s": None}
+    t_green = next((float(r["sim_t"]) for r in rows if r["spat_state"] == "GREEN"), None)
+    entry = next((r for r in rows if commit_x is not None and float(r["gt_x"]) >= commit_x), None)
+    if entry is not None:
+        if t_green is not None:
+            out["entry_delay_s"] = round(float(entry["sim_t"]) - t_green, 2)
+        if entry["spat_state"] == "GREEN" and entry["spat_remaining"]:
+            out["green_left_at_entry_s"] = float(entry["spat_remaining"])
+    return out
 
 
 def main():

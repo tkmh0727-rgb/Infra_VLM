@@ -78,6 +78,8 @@ class InfraDetector(Node):
         p("clock_offset_s", 0.03)          # 로봇·카메라 시계 동기 오차
         p("warmup_s", 1.0)                 # 추적이 확인되기 전(min_hits) 빈 판정을 내지 않도록, 첫 영상부터 이 시간 동안 발행 보류
         p("log_dir", "")
+        p("match_wall_latency", True)      # 판정을 ROS 시간으로도 실제 걸린 시간만큼 늦게 냄 (vlm_decision_node와 같음)
+        p("extra_latency_s", 0.0)
         g = lambda n: self.get_parameter(n).value
 
         imap = yaml.safe_load(open(os.path.expanduser(g("intersection_map")), encoding="utf-8"))
@@ -191,6 +193,22 @@ class InfraDetector(Node):
                 dets.append({"cls": cls, "label": str(lab), "score": round(s, 3), "box": [round(v, 1) for v in b]})
         return dets
 
+    def hold_latency(self, wall_s, t0_ros):
+        """ROS 시간으로 t0_ros + 실제 걸린 시간(+ 추가 지연)까지 기다리고 그 시각을 돌려줌. 시뮬이 멈추면 10 s 뒤 포기."""
+        target = t0_ros + (wall_s if self.get_parameter("match_wall_latency").value else 0.0) \
+            + self.get_parameter("extra_latency_s").value
+        last, still = self.now_s(), time.time()
+        while rclpy.ok():
+            now = self.now_s()
+            if now >= target or now < t0_ros:  # 도달, 또는 시뮬 재시작으로 시계가 되돌아감
+                return now
+            if now > last:
+                last, still = now, time.time()
+            elif time.time() - still > 10.0:
+                return now
+            time.sleep(0.01)
+        return self.now_s()
+
     def worker(self):
         g = lambda n: self.get_parameter(n).value
         last = None
@@ -200,7 +218,7 @@ class InfraDetector(Node):
             if msg is None:
                 time.sleep(0.02)
                 continue
-            t0 = time.time()
+            t0, t0_ros = time.time(), self.now_s()
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             ch = 4 if msg.encoding.endswith("a8") else 3
             img = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.step // ch, ch)[:, :msg.width, :3]
@@ -242,7 +260,10 @@ class InfraDetector(Node):
             h = ip.assess(tracks, crosswalk=self.crosswalk, robot_x=rx, robot_clear_x=self.clear_x,
                           robot_speed=g("nominal_speed_mps"), eta_horizon_s=g("eta_horizon_s"),
                           robot_width_m=g("robot_width_m"), pass_margin_m=g("pass_margin_m"))
-            h.update(source="det", image_stamp_s=round(stamp, 3), latency_s=round(time.time() - t0, 3))
+            latency = time.time() - t0
+            t_pub = self.hold_latency(latency, t0_ros)
+            h.update(source="det", image_stamp_s=round(stamp, 3), latency_s=round(latency, 3),
+                     latency_ros_s=round(t_pub - t0_ros, 3))
             if self.first_stamp is None:
                 self.first_stamp = stamp
             if stamp - self.first_stamp >= g("warmup_s"):

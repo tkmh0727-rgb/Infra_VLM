@@ -383,6 +383,10 @@ def consistency_check_v2(res):
 # 출력 hazard: HAZARD(진로 위험) | CLEAR(진로와 접근로가 보이고 비어 있음) | UNKNOWN(가림·불명확).
 # 잘린 출력은 회수하지 않는다 (실행 계약: 스키마가 완전한 응답만 유효).
 PROMPT_VERSION_P = 3
+# 4 (M6b, 2026-11-05 dev): 차량 위치를 바퀴가 도로에 닿는 지점으로 판단 (원근 오인 대응). 8B dev 헛경보 90건이 모두
+#   "on_crosswalk" 보고였음 (높은 옆쪽 카메라라 횡단보도 앞에 선 차량의 차체가 횡단보도를 덮어 보임). build_request_p(version=4)
+#   결과 (dev 225, 8B, 현재 일관성 규칙): 헛경보 106 -> 104/201, 위험 놓침 3 -> 1/24. 여전히 차량을 on_crosswalk로 보고해
+#   효과 미미 -> 채택 안 함 (기본은 3). 지시문으로는 위치 기술이 고쳐지지 않는다는 기록으로 둠
 # 3: 판단자 v8과 같은 로봇 설명 보강
 # 2: 짧은 출력 (판단자 v7과 같은 이유, 2026-11-04): 차량 설명·물체 목록·가림 영역·확신도 삭제, 근거 한 문장(100자),
 #    빈 장면 환각 방지 문구. 판정 규칙(HAZARD/CLEAR/UNKNOWN)은 그대로
@@ -412,6 +416,17 @@ SYSTEM_PROMPT_P = (
     "the view is blocked or you cannot tell.\n"
     "Report only what is visible in the frames; do not invent vehicles. Give the reasoning in one short sentence."
 )
+
+# P4: P3 + 바닥 접점 규칙 (1번 항목 끝에 덧붙임)
+GROUND_CONTACT_P4 = (
+    " Judge where each vehicle is by where its wheels touch the road, not by how its body overlaps the yellow "
+    "outline in the image: the camera is high and to the side, so a vehicle stopped before the crosswalk or passing "
+    "beside it can look as if it covers the crosswalk. A vehicle is on_crosswalk only if its wheels are inside the "
+    "yellow outline."
+)
+SYSTEM_PROMPT_P4 = SYSTEM_PROMPT_P.replace(
+    "approaches is blocked from view.\n", "approaches is blocked from view." + GROUND_CONTACT_P4 + "\n", 1)
+assert SYSTEM_PROMPT_P4 != SYSTEM_PROMPT_P
 
 OUTPUT_SCHEMA_P = {
     "type": "object",
@@ -459,11 +474,11 @@ def context_text_p(ctx, frame_note):
 
 
 def build_request_p(ctx, frames_jpeg, *, model, layout="grid", frame_labels=None, max_tokens=700,
-                    temperature=0.0, schema=True):
-    """인식기 요청. 영상 배치는 build_request_v2와 같고 SPaT·필요 시간 문구가 없다."""
+                    temperature=0.0, schema=True, version=PROMPT_VERSION_P):
+    """인식기 요청. 영상 배치는 build_request_v2와 같고 SPaT·필요 시간 문구가 없다. version 4 = M6b (바닥 접점 규칙)"""
     req = build_request_v2(ctx, frames_jpeg, model=model, layout=layout, frame_labels=frame_labels,
                            max_tokens=max_tokens, temperature=temperature, schema=False)
-    req["messages"][0]["content"] = SYSTEM_PROMPT_P
+    req["messages"][0]["content"] = {3: SYSTEM_PROMPT_P, 4: SYSTEM_PROMPT_P4}[version]
     note = req["messages"][1]["content"][-1]["text"].split("\n")[1][len("Frames: "):]
     req["messages"][1]["content"][-1]["text"] = context_text_p(ctx, note)
     if schema:

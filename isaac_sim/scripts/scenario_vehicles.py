@@ -471,6 +471,7 @@ def arm(cfg):
           "min_clearance_moving": 1e9,
           "conflict_seen": False, "robot_start": [round(rx0, 3), round(ry0, 3)], "vehicles": {},
           "hidden_conflict_s": {}, "robot_hidden_conflict_s": {}, "events": [],
+          "pet_occ": {},  # 차량별 상충 구역 점유 구간 {"veh": [들어온 t, 마지막 t], "robot": [...]} (PET 계산)
           "signal": _read_signal(tl.get_current_time())}
     c.state = st
 
@@ -621,6 +622,17 @@ def arm(cfg):
                 hz = max(horizon, (rx - robot_clear_wx) / robot_speed + 1.0) if rx > robot_clear_wx else horizon
                 conflict = on_cw or (eta_edge is not None and eta_edge <= hz)
                 clr = _clearance(rx, ry, x, y, yaw, vh["hl"], vh["hw"])
+                if vh["crosses"]:
+                    # PET 상충 구역: 횡단보도 안에서 차량 경로가 지나는 폭(통과 점 x ± 반폭) x 횡단보도 폭.
+                    # 차량은 상자가 구역에 겹칠 때, 로봇은 중심이 구역에서 ROBOT_RADIUS 안일 때 점유
+                    cx = vh["cross_pt"][0]
+                    zone = (cx - vh["hw"], cx + vh["hw"], rect[2], rect[3])
+                    occ = st["pet_occ"].setdefault(v["id"], {"veh": None, "robot": None})
+                    r_in = math.hypot(max(zone[0] - rx, 0.0, rx - zone[1]), max(zone[2] - ry, 0.0, ry - zone[3])) \
+                        <= ROBOT_RADIUS
+                    for key, inside_zone in (("veh", _in_rect(pts4, zone, 0.0)), ("robot", r_in)):
+                        if inside_zone:
+                            occ[key] = [occ[key][0] if occ[key] else round(now, 2), round(now, 2)]
                 vh["min_clearance"] = min(vh["min_clearance"], clr)
                 st["min_clearance"] = min(st["min_clearance"], clr)
                 if m["v"] > 0.1:

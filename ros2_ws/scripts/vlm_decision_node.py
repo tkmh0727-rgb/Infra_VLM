@@ -24,8 +24,11 @@ VLM 횡단 판단 노드. 교차로 카메라 영상 + SPaT context + 로봇 con
   decider   (기본, M4) VLM이 SPaT까지 보고 GO/WAIT 제안. crossing_manager decision_mode:=vlm
   perceiver (M6) VLM은 SPaT 없이 HAZARD/CLEAR/UNKNOWN만 보고 (vlm_context.*_p). 결과를 위험 정보 형식으로
             hazard_topic(/infra/vlm/hazard)에 계속 발행하고, 판단은 crossing_manager가 SPaT 규칙과 결합
-            (hazard_source:=vlm). 위험 없음은 서로 다른 영상에 대한 최근 두 응답이 모두 CLEAR일 때만이며,
-            그때 image_stamp_s는 둘 중 오래된 영상 시각 (판단 노드가 이것으로 신선도를 검사).
+            (hazard_source:=vlm). 위험 없음은 서로 다른 영상에 대한 최근 두 응답이 모두 CLEAR이고 두 영상 간격이
+            pair_max_span_s 이하일 때만이며, 그때 image_stamp_s는 둘 중 최신 영상 시각 (판단 노드가 이것으로
+            신선도를 검사. 오래된 쪽을 쓰면 응답 2회가 신선도 기준 3 s를 거의 다 써서 GO가 나지 않음, 2026-11-04).
+
+지연 맞춤 (match_wall_latency, 기본 켬): 시뮬이 실제보다 느릴 때 결과 발행을 ROS 시간으로도 실제 걸린 시간만큼 늦춤.
 
     ROS_DOMAIN_ID=42 /usr/bin/python3 vlm_decision_node.py --ros-args -p use_sim_time:=true \\
         -p intersection_map:=.../configs/dero_intersection_map.yaml -p include_spat:=true \\
@@ -92,9 +95,14 @@ class VlmDecisionNode(Node):
         p("frame_scale", 1.0)              # multi/single 낱장 축소 (8B 낱장 4장 0.75: 응답 p95 1.73 -> 1.54 s, dev 정확도 같음)
         p("role", "decider")              # decider (M4) | perceiver (M6)
         p("hazard_topic", "/infra/vlm/hazard")
+        p("perceiver_prompt", vc.PROMPT_VERSION_P)  # perceiver 지시문 버전 (3: M6, 4: M6b 바퀴 접점 규칙)
         # perceiver: CLEAR 2회의 영상 간격 상한. 발행하는 영상 시각은 최신 쪽(신선도는 판단 노드가 3 s로 봄).
         # 2026-11-04: 오래된 쪽 시각을 내면 8B 응답 1.5 s x 2 = 3 s라 영상 나이 기준에 늘 걸려 GO가 거의 안 나옴
         p("pair_max_span_s", 2.5)
+        # 시뮬이 실제보다 느리면(Isaac 약 0.25배) 응답이 ROS 시간으로 실제의 1/4만 걸린 것처럼 보임 (2026-11-05:
+        # 실제 1.3 s, ROS 0.33 s). 발행을 ROS 시간으로도 실제 걸린 시간만큼 늦춤. 실제 배치는 ROS 시간 = 실제 시간이라 효과 없음
+        p("match_wall_latency", True)
+        p("extra_latency_s", 0.0)          # 추가 지연 (ROS 시간, 지연 영향 제거 실험용)
         g = lambda n: self.get_parameter(n).value
 
         with open(os.path.expanduser(g("intersection_map")), encoding="utf-8") as f:
@@ -262,6 +270,22 @@ class VlmDecisionNode(Node):
         self.last_raw = raw  # 기록용 (표시 없는 원본 + 그린 로봇 위치): 시각 표시를 바꿔 오프라인 재시험
         return ctx, jpgs
 
+    def hold_latency(self, wall_s, t0_ros):
+        """ROS 시간으로 t0_ros + 실제 걸린 시간(+ 추가 지연)까지 기다리고 그 시각을 돌려줌. 시뮬이 멈추면 10 s 뒤 포기."""
+        target = t0_ros + (wall_s if self.get_parameter("match_wall_latency").value else 0.0) \
+            + self.get_parameter("extra_latency_s").value
+        last, still = self.now_s(), time.time()
+        while rclpy.ok():
+            now = self.now_s()
+            if now >= target or now < t0_ros:  # 도달, 또는 시뮬 재시작으로 시계가 되돌아감
+                return now
+            if now > last:
+                last, still = now, time.time()
+            elif time.time() - still > 10.0:
+                return now
+            time.sleep(0.01)
+        return self.now_s()
+
     def worker(self):
         while rclpy.ok():
             t_start = time.time()
@@ -280,7 +304,8 @@ class VlmDecisionNode(Node):
         v2 = g("input_version") == 2
         labels = ctx.pop("_frame_labels", None)
         if self.perceiver:
-            req = vc.build_request_p(ctx, jpg, model=g("model"), layout=g("layout"), frame_labels=labels)
+            req = vc.build_request_p(ctx, jpg, model=g("model"), layout=g("layout"), frame_labels=labels,
+                                     version=g("perceiver_prompt"))
         elif v2:  # snapshot이 layout에 맞춰 jpg 목록을 만듦 (grid: 격자 1장, multi: n장, single: 1장)
             req = vc.build_request_v2(ctx, jpg, model=g("model"), layout=g("layout"), frame_labels=labels,
                                       time_margin=bool(g("time_margin")))
@@ -306,9 +331,10 @@ class VlmDecisionNode(Node):
             parsed = {"decision": "ERROR", "hazard": "ERROR", "scene_description": "", "reasoning": "", "risk_factors": [],
                       "confidence": None, "parse_error": err}
         t_res_wall, t_res_ros = time.time(), self.now_s()
+        t_pub_ros = self.hold_latency(t_res_wall - t_req_wall, t_req_ros)
         if self.perceiver:
             parsed["consistency"] = vc.consistency_check_p(parsed)
-            parsed["prompt_version"] = vc.PROMPT_VERSION_P
+            parsed["prompt_version"] = g("perceiver_prompt")
             parsed["decision"] = parsed["hazard"]  # 로그 줄 공통 표시용
         elif v2:  # 자기모순 GO 검사 결과도 함께 (crossing_manager가 최종 판단에 반영)
             parsed["consistency"] = vc.consistency_check_v2(parsed)
@@ -319,7 +345,8 @@ class VlmDecisionNode(Node):
                            "request_s": round(t_req_ros, 3), "response_s": round(t_res_ros, 3),
                            "latency_wall_s": round(t_res_wall - t_req_wall, 3),
                            "latency_ros_s": round(t_res_ros - t_req_ros, 3),
-                           "image_age_at_response_s": round(t_res_ros - ctx["image"]["stamp_s"], 3)},
+                           "publish_s": round(t_pub_ros, 3),     # 지연 맞춤 뒤 발행 시각 (ROS)
+                           "image_age_at_response_s": round(t_pub_ros - ctx["image"]["stamp_s"], 3)},
                    context=ctx)
         self.pub.publish(String(data=json.dumps(out, ensure_ascii=False)))
         if self.perceiver:

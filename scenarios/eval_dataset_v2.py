@@ -10,6 +10,7 @@ E1 판단 평가 (오프라인): 데이터셋 v2(build_dataset_v2.py)의 판단 
   grid_ov_spatm   SPaT + 시간 여유 계산값("남은 녹색 - 필요 시간 = 여유", 부족 여부)을 함께 (숫자 비교를 VLM에 맡기지 않음)
   single_ov_spat  현재 프레임 1장 (여러 프레임 효과, S4)
   multi2_ov_*     t-1.0 s와 현재 낱장 2장 (2026-11-04: 격자 4칸은 빈 장면 환각, 1장은 움직임을 못 봄)
+  *_perc4         M6b: 인식기 지시문 P4 (차량 위치를 바퀴 접점으로, 2026-11-05)
   grid_ov_perc    M6 인식기: 같은 격자, SPaT 없이 위험(HAZARD/CLEAR)만 (vlm_context 인식기 지시문). 최종 = CLEAR이고
                   일관성 통과이고 Shield(SPaT 규칙) 통과면 GO. 위험 놓침(영상에 보이는 차량 위험인데 CLEAR)과
                   헛경보(보이는 차량 위험이 없는데 HAZARD)를 따로 셈 (2026-11-04)
@@ -169,10 +170,12 @@ def main():
                 if (row["sample_id"], var) in done:
                     continue
                 layout, imgs, c = build_inputs(sd, gt, ctx, var, cal, a.grid_scale, a.frame_scale, a.robot_fill)
-                perc = var.endswith("_perc")
+                perc = var.endswith("_perc") or var.endswith("_perc4")
+                pver = 4 if var.endswith("_perc4") else vc.PROMPT_VERSION_P
                 labels = {"single": None, "multi2": ["t-1.0s", "t (now)"]}.get(layout, FRAME_LABELS)
                 layout = "multi" if layout == "multi2" else layout
-                req = vc.build_request_p(c, imgs, model=a.model, layout=layout, frame_labels=labels) if perc else \
+                req = vc.build_request_p(c, imgs, model=a.model, layout=layout, frame_labels=labels,
+                                         version=pver) if perc else \
                     vc.build_request_v2(c, imgs, model=a.model, layout=layout, frame_labels=labels,
                                         time_margin=var.endswith("_spatm"))
                 req = dict(req, **json.loads(a.extra_body))
@@ -194,7 +197,7 @@ def main():
                 sh, sh_why = shield(ctx["spat"], ctx["robot"])
                 final = "GO" if (res.get("decision") == "GO" and cons is None and sh == "OK") else "WAIT"
                 rec = {"sample_id": row["sample_id"], "scenario": row["scenario"], "case": row["case"],
-                       "t": float(row["t"]), "variant": var, "model": a.model, "prompt_version": vc.PROMPT_VERSION_P if perc else vc.PROMPT_VERSION_V2,
+                       "t": float(row["t"]), "variant": var, "model": a.model, "prompt_version": pver if perc else vc.PROMPT_VERSION_V2,
                        "label": gt["label"], "label_observable": gt["label_observable"],
                        "vlm_decision": res.get("decision"), "consistency": cons, "shield": sh, "shield_reason": sh_why,
                        "final": final, "time_ok": res.get("time_ok"), "scene": res.get("scene"),
