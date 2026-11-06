@@ -48,6 +48,12 @@ det_server:
   host: 143.248.187.27   # 원격 GPU PC (Windows, RTX 5070)
   port: 8090
 
+yield_perception:
+  # 횡단 중 양보 입력 (모든 방법 공통, 2026-11-06). 실제 로봇에서도 쓸 수 있는 인프라 검출·추적 결과만 쓴다
+  # (시뮬레이션 정답 미사용). det: 인식 방식과 별도로 검출 노드를 띄움 (M2+는 자기 검출 노드를 같이 씀).
+  # none으로 두면 판단 노드 yield_source:=none (Nav2 LiDAR만)
+  mode: det
+
 infra_camera:
   # 인프라 카메라를 쓰는 방식(M2+·M4·M6)이 쓰는 보정값. 실제 설치처럼 고정 오차를 넣은 측정값 (2026-11-05).
   # 참값은 configs/infra_camera_dero.yaml (오차 분석용)

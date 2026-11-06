@@ -17,6 +17,7 @@
 #   PERCEPTION=vlm_perceiver  M6 VLM 인식기 (vlm_decision_node.py role:=perceiver -> /infra/vlm/hazard)
 #   PERCEPTION=vlm_decider    M4 VLM 판단자 (vlm_decision_node.py -> /infra/vlm/decision)
 #   VLM_URL (기본 http://127.0.0.1:8080/v1/chat/completions), VLM_MODEL, PERCEPTION_ARGS (추가 -p 인자)
+#   YIELD_PERCEPTION=det      횡단 중 양보용 공통 검출 노드 (모든 방법, crossing_manager yield_source:=det)
 set -u
 
 VIZ=1
@@ -132,6 +133,14 @@ case "${PERCEPTION:-}" in
             -p role:="${PERCEPTION#vlm_}" -p "extra_body:='{\"cache_prompt\": false, \"seed\": 0}'" "${P_ARGS[@]}" ;;
     *) echo "[demo] 알 수 없는 PERCEPTION=$PERCEPTION"; exit 1 ;;
 esac
+# 횡단 중 양보용 공통 검출 노드 (YIELD_PERCEPTION=det, 모든 방법 같은 입력 -> /infra/det/hazard).
+# M2+는 인식 노드가 같은 토픽을 내므로 따로 띄우지 않음. YIELD_PERCEPTION_ARGS: 추가 -p 인자 (server_url 등)
+read -r -a Y_ARGS <<< "${YIELD_PERCEPTION_ARGS:-}"
+if [ "${YIELD_PERCEPTION:-}" = "det" ] && [ "${PERCEPTION:-}" != "det" ]; then
+    start t8_yield /usr/bin/python3 -u "$SCRIPTS/infra_detector_node.py" --ros-args -r __node:=infra_detector_yield \
+        -p use_sim_time:=true -p intersection_map:="$INTERSECTION_MAP" -p calibration:="$CALIB" \
+        -p log_dir:="$LOG/perception_yield" "${Y_ARGS[@]}"
+fi
 
 start t7_crossing /usr/bin/python3 -u "$SCRIPTS/crossing_manager.py" --ros-args -p use_sim_time:=true \
     -p intersection_map:="$INTERSECTION_MAP" "${CM_ARGS[@]}"

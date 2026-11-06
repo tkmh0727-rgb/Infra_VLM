@@ -346,11 +346,12 @@ def parse_response_v2(text):
         except json.JSONDecodeError as e:
             out["parse_error"] = f"JSON 오류: {e}"
     if d is None:
-        # 잘린 출력(최대 토큰)에서도 이미 나온 decision은 회수 (지각 항목은 비움)
+        # 잘린 출력(최대 토큰)의 decision은 기록만 (decision_recovered). 실행 계약: 완전하고 정상 종료된 JSON만 유효,
+        # 잘린 응답의 GO는 무효라 decision은 INVALID로 둔다 (예전에는 회수한 값을 decision으로 썼음)
         md = re.search(r'"decision"\s*:\s*"(GO|WAIT)"', text or "")
         if md:
-            out["decision"] = md.group(1)
-            out["parse_error"] = (out["parse_error"] or "JSON 없음") + " (decision만 회수)"
+            out["decision_recovered"] = md.group(1)
+            out["parse_error"] = (out["parse_error"] or "JSON 없음") + " (잘린 응답, decision 무효)"
         elif out["parse_error"] is None:
             out["parse_error"] = "JSON 없음"
         return out

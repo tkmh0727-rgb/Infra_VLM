@@ -4,10 +4,9 @@
 인식(/crossing_signal/state)을 융합해 GO/WAIT를 판단한다.
 
 판단 모드 (decision_mode):
-  fusion      (기본) SPaT 보행자 신호가 GREEN이고 남은 시간 >= crossing_time_s + safety_margin_s
-              이며, 카메라도 GREEN이 green_hold_s 이상 유지될 때 GO. 둘이 다르면 WAIT.
-              SPaT가 spat_timeout_s 이상 끊기면 vision_only 규칙으로 대체.
-  spat_only   SPaT 조건만 본다.
+  fusion      (기본) 실행 계약의 신호 조건 P(아래)가 참이고, 카메라도 GREEN이 green_hold_s 이상 유지될 때 GO.
+              둘이 다르면 WAIT. SPaT가 spat_timeout_s 이상 끊기면 GO 없음 (카메라 단독 대체 없음, 실행 계약).
+  spat_only   SPaT 조건(P)만 본다.
   vision_only 카메라만 본다. 남은 시간을 모르므로 녹색 시작(RED->GREEN 전환)을 직접 봤고
               녹색 시작 후 max_green_age_s 이내일 때만 GO.
   vlm         VLM이 교차로 영상 + SPaT context + 로봇 context를 함께 보고 낸 GO/WAIT(/infra/vlm/decision,
@@ -18,6 +17,18 @@
               로그 "[VLM] ..." 줄로 따로 남긴다.
   vision_naive 비교용 기준(baseline). 카메라 GREEN이 green_hold_s 유지되면 남은 시간과 상관없이
               GO. S1(잔여시간 딜레마)에서 녹색 끝 무렵 진입해 횡단 중 빨간불을 맞는 기존 방식.
+
+공통 실행 계약 (paper "공통 실행 계약", fusion·spat_only·vlm):
+  P(t) = SPaT 녹색 AND 점멸 아님(block_flashing) AND 남은 녹색 R >= tau(x),
+  tau(x) = max(0, clear_x - x) / nominal_speed_mps + safety_margin_s. x는 매번 현재 위치 (위치를 모르면 P 거짓).
+  허가 2회: 서로 다른 프레임에 대한 허가가 연속 permit_confirm번(M4는 vlm_go_confirm번)이어야 출발. 프레임은
+    위험 정보의 근거 영상 시각(image_stamp_s, 없으면 메시지 수신 번호), 위험 정보를 안 쓰는 N은 SPaT 메시지 수신 번호.
+    같은 프레임은 두 번 세지 않는다. M6 위험 정보는 인식 노드가 이미 서로 다른 영상 CLEAR 2회를 묶어 내므로
+    (confirmed_frames) 그 한 메시지로 충족. 진입 전 취소 후에는 처음부터 다시 센다.
+  신선도: 위험 정보가 hazard_timeout_s(1 s) 넘게 끊기거나 근거 영상이 hazard_max_image_age_s(3 s)보다 오래되면 위험.
+    M4 GO는 근거 영상이 vlm_max_age_s(3 s) 이내일 때만 유효.
+  재검증: 출발부터 진입 확정선(commit_x)까지 P(SPaT 끊김·점멸·남은 시간), 로봇 위치, 인식 신선도를 매 주기 다시
+    검사하고 하나라도 깨지면 취소 후 대기 (abort_reason).
 
 시작 방식 (start_mode):
   goal_first    (기본) 시작하자마자 움직인다. GO가 아니면 정지선(stop_line)을 Nav2 목표로 줘서
@@ -31,7 +42,7 @@
   APPROACH : 정지선으로 이동 중. 이 사이에 GO가 되면 바로 최종 목표로 바꾼다.
   HOLD     : 정지선에서 GO 조건을 기다림.
   CROSSING : 최종 목표로 이동 중. 횡단보도 진입 전(map x < commit_x)에 카메라 RED,
-             또는 SPaT 보행자 신호가 GREEN이 아니게 되면 goal을 취소하고 HOLD로.
+             또는 실행 계약 재검증(P, 위치, 인식 신선도)이 깨지면 goal을 취소하고 HOLD로.
              진입 후에는 멈추지 않는다 (횡단보도 한가운데 정지가 가장 위험).
   CLEARING : 진입 후 빨간불(카메라 RED, 또는 SPaT가 GREEN 아님)이거나, SPaT상 남은 녹색이
              (clear_x - x) / 현재 속도 + clear_margin_s보다 짧은 상태 (clear_on_red). 멈추거나
@@ -39,7 +50,7 @@
              Nav2는 직선 구간에서 이미 최고 속도(0.8 m/s) 근처로 달리므로 따로 속도를 올리지 않는다.
              (2026-10-28 이전에는 Nav2를 끄고 0.8 m/s로 직접 직진했는데, 장애물 회피가 없어 차량과
              충돌하고 방향 보정이 약해 연석에 걸려서 바꿨다.) 카메라만 쓰는 모드는 카메라 RED에만 반응.
-  YIELD    : 횡단 중 진행 방향 앞에 차량이 있어 멈춘 상태 (hazard_source가 none이 아닐 때). 차량이
+  YIELD    : 횡단 중 진행 방향 앞에 차량이 있어 멈춘 상태 (yield_source가 none이 아닐 때). 차량이
              지나가면 다시 CROSSING. 횡단보도 한가운데 정지는 신호 때문에는 하지 않고, 차량 때문에만 한다.
   DONE     : 횡단 완료. 로그에 "빨간불 아래 횡단보도 체류 시간"(SPaT 기준)을 남긴다.
 
@@ -51,7 +62,13 @@
   hazard_topic을 출처에 맞게 함께 준다. 메시지에 image_stamp_s가 있으면 영상 나이가 hazard_max_image_age_s를
   넘을 때 끊긴 것으로 본다. 위험 정보가 끊기거나 오래되면 위험으로 본다 (끊김을 위험 없음으로 보지 않음).
   출발 전·진입 전: crosswalk_conflict(차량이 횡단보도 안이거나 eta_horizon 안에 진입)면 대기/취소.
-  횡단 중: 차량 중심이 로봇 앞 yield_distance_m 이내, 옆 yield_lateral_m 이내면 YIELD.
+
+횡단 중 양보 정보 (yield_source): 진입 결정과 분리해 모든 방법이 같은 입력을 쓴다 (2026-11-06, 실제 로봇에서도
+  쓸 수 있는 인프라 검출·추적 결과. 예전에는 hazard_source의 차량 목록이라 G·M2+만 차량 기반 양보를 했음).
+  det (기본)  yield_topic(/infra/det/hazard)의 차량 목록. 실행기가 인식 방식과 별도로 검출 노드를 띄운다
+  hazard      예전 방식 (hazard_source의 차량 목록)
+  none        차량 기반 양보 없음 (Nav2 LiDAR만)
+  차량 중심이 로봇 앞 yield_distance_m 이내, 옆 yield_lateral_m 이내이거나 위험 차량의 conflict_x가 앞에 있으면 YIELD.
 
 교차로 정보: intersection_map 파라미터로 의미 지도(configs/dero_intersection_map.yaml)를 주면
   횡단보도 범위, 정지선, 목표, 볼 신호를 거기서 읽고 진입 기준선/이탈 지점을 로봇 크기로 계산한다
@@ -127,7 +144,13 @@ class CrossingManager(Node):
         self.declare_parameter("hazard_topic", "/infra/gt/hazard")
         self.declare_parameter("hazard_timeout_s", 1.0)
         self.declare_parameter("hazard_max_image_age_s", 3.0)   # 실행 계약 신선도 (영상 시각 기준, ROS 시계)
-        self.declare_parameter("vlm_go_confirm", 2)   # VLM 최종 GO가 이만큼 연속이어야 출발 (입력 v2 설계)
+        self.declare_parameter("vlm_go_confirm", 2)   # VLM 최종 GO가 서로 다른 영상에서 이만큼 연속이어야 출발 (실행 계약)
+        self.declare_parameter("permit_confirm", 2)   # fusion·spat_only: 서로 다른 프레임 허가 연속 횟수 (실행 계약)
+        self.declare_parameter("block_flashing", True)   # 점멸 녹색이면 P 거짓 (실행 계약)
+        self.declare_parameter("yield_source", "det")        # det | hazard | none (횡단 중 양보 입력, 모든 방법 공통)
+        self.declare_parameter("yield_topic", "/infra/det/hazard")
+        # M4도 다른 방법처럼 로봇 카메라 GREEN green_hold_s 확인 후 출발 (실행 계약 공통, 2026-11-06)
+        self.declare_parameter("vlm_camera_check", True)
         self.declare_parameter("yield_distance_m", 4.5)     # 로봇 기준점 앞쪽 거리 (로봇 앞 0.65 + 차량 반폭 + 여유). 3.5 -> 4.5 (2026-10-29)
         # 충돌 지점(conflict_x)까지 이보다 가까우면 서지 않고 빠져나감 (로봇 앞 0.65 + 차량 반폭 0.95 + 여유 0.4)
         self.declare_parameter("yield_min_ahead_m", 2.0)
@@ -146,12 +169,19 @@ class CrossingManager(Node):
         self.create_subscription(String, "/crossing_signal/state", self.on_camera, 10)
         self.create_subscription(String, "/infra/spat", self.on_spat, 10)
         self.hazard = None            # (msg dict, 수신 시각)
+        self.yield_info = None        # 횡단 중 양보용 검출 정보 (msg dict, 수신 시각)
         self.vlm = None               # 최신 VLM 판단 + Shield 평가 dict
         self.pub_vlm_log = self.create_publisher(String, "/crossing_manager/vlm_log", 10)
         self.vlm_go_streak = 0
+        self.vlm_go_stamp = None      # 마지막으로 센 VLM GO의 근거 영상 시각 (같은 영상 GO는 두 번 세지 않음)
+        self.permits = []             # fusion·spat_only: 연속 허가의 근거 프레임 식별자
+        self.spat_seq = 0             # SPaT 메시지 수신 번호 (N의 허가 프레임)
+        self.hazard_seq = 0           # 위험 정보 메시지 수신 번호 (영상 시각이 없는 정답 위험 정보의 허가 프레임)
         self.create_subscription(String, self.get_parameter("vlm_topic").value, self.on_vlm, 10)
         if self.get_parameter("hazard_source").value != "none":
             self.create_subscription(String, self.get_parameter("hazard_topic").value, self.on_hazard, 10)
+        if self.get_parameter("yield_source").value == "det":
+            self.create_subscription(String, self.get_parameter("yield_topic").value, self.on_yield_info, 10)
         self.pub_status = self.create_publisher(String, "/crossing_manager/status", 10)
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
         self.create_timer(0.2, self.tick)
@@ -161,7 +191,7 @@ class CrossingManager(Node):
         self.cam = "UNKNOWN"
         self.cam_green_since = None   # 카메라가 GREEN이 된 시각
         self.cam_onset_seen = False   # 그 GREEN이 RED->GREEN 전환을 직접 본 것인지
-        self.spat = None              # (state, remaining, 수신 시각)
+        self.spat = None              # (state, remaining, 수신 시각, 점멸)
         self.goal_handle = None
         self.goal_kind = None         # "stop_line" | "goal"
         self.last_reason = None
@@ -170,6 +200,7 @@ class CrossingManager(Node):
         self.yield_since = None
         self.speed_est = 0.0
         self.last_x = None
+        self.last_valid_x = None      # 위치가 끊겼을 때 진입 전인지 판단용
         self.clear_started_at = None
         self.red_exposure_s = 0.0     # 빨간불(SPaT 기준) 동안 로봇 몸체가 횡단보도 위에 있던 시간
         self.last_tick_t = None
@@ -241,29 +272,42 @@ class CrossingManager(Node):
     def on_spat(self, msg):
         sig = json.loads(msg.data)["signals"].get(self.get_parameter("spat_signal").value)
         if sig is not None:
-            self.spat = (sig["state"], float(sig["remaining"]), self.now_s())
+            self.spat = (sig["state"], float(sig["remaining"]), self.now_s(), bool(sig.get("flashing", False)))
+            self.spat_seq += 1
+
+    def required_time(self, x):
+        """tau(x) = 남은 횡단 거리 / nominal_speed_mps + safety_margin_s (실행 계약, VLM context와 같은 값)."""
+        return max(0.0, self.get_parameter("clear_x").value - x) / self.get_parameter("nominal_speed_mps").value \
+            + self.get_parameter("safety_margin_s").value
+
+    def signal_permission(self, x):
+        """실행 계약 신호 조건 P(t) = 녹색 AND 점멸 아님 AND R >= tau(x). (P, 사유).
+        SPaT가 끊겼거나 로봇 위치를 모르면 거짓."""
+        spat = self.spat_now()
+        if spat is None:
+            return False, "SPaT 없음/끊김"
+        state, remaining, flashing = spat
+        if state != "GREEN":
+            return False, f"SPaT {state} (녹색까지 {remaining:.0f}s)"
+        if flashing and self.get_parameter("block_flashing").value:
+            return False, f"SPaT GREEN 점멸 (남은 {remaining:.1f}s)"
+        if x is None:
+            return False, "로봇 위치 없음"
+        need = self.required_time(x)
+        if remaining < need:
+            return False, f"SPaT GREEN 남은 {remaining:.1f}s < 필요 {need:.1f}s"
+        return True, f"SPaT GREEN 남은 {remaining:.1f}s >= 필요 {need:.1f}s"
 
     def shield_check(self, x):
         """VLM과 독립적인 안전 재검사. (통과 여부, 사유 목록)"""
-        reasons = []
-        spat = self.spat_now()
-        if spat is None:
-            reasons.append("SPaT 없음")
-        else:
-            state, remaining = spat
-            if state != "GREEN":
-                reasons.append(f"SPaT {state}")
-            elif x is not None:
-                need = (self.get_parameter("clear_x").value - x) / self.get_parameter("nominal_speed_mps").value \
-                    + self.get_parameter("safety_margin_s").value
-                if remaining < need:
-                    reasons.append(f"남은 녹색 {remaining:.1f}s < 필요 {need:.1f}s")
-        return (not reasons), reasons
+        ok, why = self.signal_permission(x)
+        return ok, ([] if ok else [why])
 
     def on_vlm(self, msg):
         d = json.loads(msg.data)
         x = self.robot_x()
-        age = self.now_s() - (d.get("timing", {}).get("image_stamp_s") or 0.0)
+        img_stamp = d.get("timing", {}).get("image_stamp_s")
+        age = self.now_s() - (img_stamp or 0.0)
         ok, reasons = self.shield_check(x)
         vlm_dec = d.get("decision")
         if not self.get_parameter("shield_enabled").value:
@@ -278,12 +322,16 @@ class CrossingManager(Node):
         consistency = d.get("consistency")
         if final == "GO" and consistency:
             final = "WAIT"
-        # GO는 연속 vlm_go_confirm번일 때만 확정 (깜빡임 방지), WAIT는 즉시
-        self.vlm_go_streak = self.vlm_go_streak + 1 if final == "GO" else 0
+        # GO는 서로 다른 영상에 대해 연속 vlm_go_confirm번일 때만 확정 (실행 계약 허가 2회), WAIT는 즉시.
+        # 같은 영상 시각의 GO(영상이 멈춘 경우 등)는 두 번 세지 않는다
+        if final != "GO":
+            self.vlm_go_streak, self.vlm_go_stamp = 0, None
+        elif img_stamp is not None and img_stamp != self.vlm_go_stamp:
+            self.vlm_go_streak, self.vlm_go_stamp = self.vlm_go_streak + 1, img_stamp
         confirmed = final == "GO" and self.vlm_go_streak >= self.get_parameter("vlm_go_confirm").value
         self.vlm = {"seq": d.get("seq"), "vlm_decision": vlm_dec, "final": "GO" if confirmed else "WAIT",
                     "final_unconfirmed": final, "go_streak": self.vlm_go_streak, "consistency": consistency,
-                    "shield": shield,
+                    "shield": shield, "image_stamp_s": img_stamp,
                     "shield_reasons": reasons, "image_age_s": round(age, 2), "received_s": self.now_s(),
                     "include_spat": d.get("include_spat"), "reasoning": d.get("reasoning"),
                     "risk_factors": d.get("risk_factors"), "latency_wall_s": d.get("timing", {}).get("latency_wall_s")}
@@ -302,15 +350,48 @@ class CrossingManager(Node):
         v = self.vlm
         if v is None:
             return False, "VLM 판단 없음"
-        if self.now_s() - v["received_s"] > self.get_parameter("vlm_max_age_s").value + 5.0:
-            return False, f"VLM 판단 끊김 (seq {v['seq']})"
+        # 신선도 (실행 계약): 근거 영상이 vlm_max_age_s보다 오래된 GO는 쓰지 않음 (예전: 수신 후 +5 s까지 재사용)
+        age = self.now_s() - (v["image_stamp_s"] or 0.0)
+        if age > self.get_parameter("vlm_max_age_s").value:
+            return False, f"VLM 판단 근거 영상 {age:.1f}s 지남 (seq {v['seq']})"
+        if v["final"] == "GO" and self.vlm_go_streak >= self.get_parameter("vlm_go_confirm").value:
+            # P는 지금 위치·지금 SPaT로 다시 계산 (VLM 응답 시점 Shield 결과를 그대로 쓰지 않음)
+            ok, why = self.signal_permission(self.robot_x())
+            if self.get_parameter("shield_enabled").value and not ok:
+                return False, f"VLM GO, 지금 {why} -> WAIT"
+            if self.get_parameter("vlm_camera_check").value:
+                held = self.cam_green_held()
+                if held is None:
+                    return False, f"VLM GO, 카메라 {self.cam} 불일치"
+                if held < self.get_parameter("green_hold_s").value:
+                    return False, f"VLM GO, 카메라 GREEN 확인 중 ({held:.1f}s)"
+            return True, f"VLM GO (seq {v['seq']}, Shield {v['shield']}, {why})"
         if v["final"] == "GO":
-            return True, f"VLM GO (seq {v['seq']}, Shield {v['shield']})"
+            return False, f"VLM GO, 취소 후 허가 다시 세는 중 ({self.vlm_go_streak}회)"
         why = v["shield_reasons"] if v["vlm_decision"] == "GO" else v["reasoning"]
         return False, f"VLM {v['vlm_decision']} -> 최종 WAIT (Shield {v['shield']}): {str(why)[:80]}"
 
     def on_hazard(self, msg):
         self.hazard = (json.loads(msg.data), self.now_s())
+        self.hazard_seq += 1
+
+    def on_yield_info(self, msg):
+        self.yield_info = (json.loads(msg.data), self.now_s())
+
+    def yield_now(self):
+        """횡단 중 양보에 쓰는 최신 차량 정보 dict, 끊겼거나 안 쓰면 None (끊기면 양보 판단 없이 Nav2 LiDAR만)."""
+        src = self.get_parameter("yield_source").value
+        if src == "hazard":
+            return self.hazard_now()
+        if src != "det" or self.yield_info is None:
+            return None
+        h, stamp = self.yield_info
+        if self.now_s() - stamp > self.get_parameter("hazard_timeout_s").value:
+            return None
+        img = h.get("image_stamp_s")
+        if img is not None and self.now_s() - img > self.get_parameter("hazard_max_image_age_s").value:
+            return None
+        return h
 
     def hazard_now(self):
         """최신 위험 정보 dict, 끊겼거나 안 쓰면 None."""
@@ -346,7 +427,7 @@ class CrossingManager(Node):
 
     def vehicle_ahead(self, pose):
         """횡단 중 진행 방향 앞에 있는 차량 (id, 앞쪽 거리) 또는 None."""
-        h = self.hazard_now()
+        h = self.yield_now()
         if h is None or pose is None:
             return None
         x, y, _ = pose
@@ -367,14 +448,14 @@ class CrossingManager(Node):
         return None
 
     def spat_now(self):
-        """(state, 지금 기준 남은 시간) 또는 SPaT가 끊겼으면 None."""
+        """(state, 지금 기준 남은 시간, 점멸) 또는 SPaT가 끊겼으면 None."""
         if self.spat is None:
             return None
-        state, remaining, stamp = self.spat
+        state, remaining, stamp, flashing = self.spat
         age = self.now_s() - stamp
         if age > self.get_parameter("spat_timeout_s").value:
             return None
-        return state, remaining - age
+        return state, remaining - age, flashing
 
     def cam_green_held(self):
         if self.cam != "GREEN" or self.cam_green_since is None:
@@ -398,57 +479,90 @@ class CrossingManager(Node):
             spat = self.spat_now()
             note = f", 참고: SPaT 남은 {spat[1]:.1f}s" if spat is not None and spat[0] == "GREEN" else ""
             return True, f"[naive] 카메라 GREEN {held:.1f}s{note}"
-        spat = self.spat_now()
-        if mode not in ("vision_only",) and spat is not None:
-            state, remaining = spat
-            # 필요 시간 = 지금 위치에서 다 건너는 시간 + 여유 (Shield와 같은 계산). 위치를 모르면 출발 위치 기준
-            # crossing_time_s. 2026-10-29: 고정 18.5 s로는 진입 전 대기 위치(1.2 m 앞)에서도 출발 위치만큼 시간을
+        if mode != "vision_only":
+            # 실행 계약 P: 필요 시간은 지금 위치에서 다시 계산 (Shield와 같은 계산). SPaT가 없거나 끊겼거나 위치를
+            # 모르면 GO 없음 (예전에는 SPaT가 끊기면 카메라 단독 규칙으로 대체했고, 위치를 모르면 crossing_time_s 사용).
+            # 2026-10-29: 고정 18.5 s로는 진입 전 대기 위치(1.2 m 앞)에서도 출발 위치만큼 시간을
             # 요구해, 보행자 녹색 25 s에서 출발 가능 구간이 1.5 s뿐이라 카메라 확인(1 s) 뒤 매 주기 놓침 (S3)
-            x = self.robot_x()
-            cross_s = self.get_parameter("crossing_time_s").value if x is None else \
-                max(0.0, self.get_parameter("clear_x").value - x) / self.get_parameter("nominal_speed_mps").value
-            required = cross_s + self.get_parameter("safety_margin_s").value
-            if state != "GREEN":
-                return False, f"SPaT {state} (녹색까지 {remaining:.0f}s)"
-            if remaining < required:
-                return False, f"SPaT GREEN 남은 {remaining:.1f}s < 필요 {required:.0f}s"
+            ok, why = self.signal_permission(self.robot_x())
+            if not ok:
+                return False, why
             if mode == "spat_only":
-                return True, f"SPaT GREEN 남은 {remaining:.1f}s"
+                return True, why
             held = self.cam_green_held()
             if held is None:
-                return False, f"SPaT GREEN 남은 {remaining:.1f}s, 카메라 {self.cam} 불일치"
+                return False, f"{why}, 카메라 {self.cam} 불일치"
             if held < self.get_parameter("green_hold_s").value:
                 return False, f"SPaT GREEN, 카메라 GREEN 확인 중 ({held:.1f}s)"
-            return True, f"SPaT GREEN 남은 {remaining:.1f}s + 카메라 GREEN {held:.1f}s"
+            return True, f"{why} + 카메라 GREEN {held:.1f}s"
 
-        prefix = "SPaT 없음 -> 카메라 단독: " if mode != "vision_only" else ""
         held = self.cam_green_held()
         if held is None:
-            return False, f"{prefix}카메라 {self.cam}"
+            return False, f"카메라 {self.cam}"
         if not self.cam_onset_seen:
-            return False, f"{prefix}녹색 시작을 못 봐서 남은 시간 모름, 다음 주기 대기"
+            return False, f"녹색 시작을 못 봐서 남은 시간 모름, 다음 주기 대기"
         if held > self.get_parameter("max_green_age_s").value:
-            return False, f"{prefix}녹색 시작 후 {held:.0f}s 경과, 다음 주기 대기"
+            return False, f"녹색 시작 후 {held:.0f}s 경과, 다음 주기 대기"
         if held < self.get_parameter("green_hold_s").value:
-            return False, f"{prefix}카메라 GREEN 확인 중 ({held:.1f}s)"
-        return True, f"{prefix}녹색 시작 후 {held:.1f}s"
+            return False, f"카메라 GREEN 확인 중 ({held:.1f}s)"
+        return True, f"녹색 시작 후 {held:.1f}s"
+
+    def permit_frame(self):
+        """허가의 근거 프레임 식별자 (같은 결과를 두 번 세지 않게). 위험 정보를 쓰면 그 근거 영상 시각(없으면 수신
+        번호, 정답 위험 정보), 안 쓰면(N) SPaT 메시지 수신 번호."""
+        h = self.hazard_now()
+        if h is not None:
+            img = h.get("image_stamp_s")
+            return ("hazard", img if img is not None else self.hazard_seq)
+        return ("spat", self.spat_seq)
+
+    def confirmed_go(self):
+        """(GO 여부, 근거). fusion·spat_only는 서로 다른 프레임 허가가 연속 permit_confirm번일 때만 GO (실행 계약).
+        vlm은 on_vlm에서 영상별로 세고, 카메라 단독 비교 기준(vision_*)은 세지 않음."""
+        go, reason = self.go_decision()
+        if self.get_parameter("decision_mode").value not in ("fusion", "spat_only"):
+            return go, reason
+        if not go:
+            self.permits = []
+            return False, reason
+        key = self.permit_frame()
+        if not self.permits or self.permits[-1] != key:
+            self.permits.append(key)
+        need = self.get_parameter("permit_confirm").value
+        h = self.hazard_now()
+        # M6: 인식 노드가 서로 다른 영상 CLEAR 2회를 묶어 낸 위험 없음 (그 메시지 하나가 허가 2회)
+        n = max(len(self.permits), int(h.get("confirmed_frames", 0)) if h is not None else 0)
+        if n < need:
+            return False, f"{reason} [허가 {n}/{need}회, 다음 프레임 대기]"
+        return True, f"{reason} [허가 {n}회]"
 
     def abort_reason(self, x):
-        """횡단보도 진입 전이면 취소 사유, 아니면 None."""
-        if x is None or x >= self.get_parameter("commit_x").value:
+        """횡단보도 진입 전이면 취소 사유, 아니면 None. 실행 계약 재검증: P(SPaT 끊김·점멸·남은 시간 R >= tau(x)),
+        로봇 위치, 인식 신선도."""
+        commit_x = self.get_parameter("commit_x").value
+        if x is None:
+            # 위치가 끊김: 마지막 위치가 진입 전이면 취소 (진입 후면 계속 건넘)
+            if self.last_valid_x is not None and self.last_valid_x < commit_x:
+                return f"진입 전(x={self.last_valid_x:.2f}) 로봇 위치 없음"
             return None
+        if x >= commit_x:
+            return None
+        mode = self.get_parameter("decision_mode").value
         if self.cam == "RED":
             return f"진입 전(x={x:.2f}) 카메라 RED"
         hz = self.crosswalk_hazard_reason()
         if hz is not None:
             return f"진입 전(x={x:.2f}) {hz}"
-        if self.get_parameter("decision_mode").value == "vlm" and self.vlm is not None \
-                and self.vlm["final"] == "WAIT" and self.vlm["received_s"] > self.goal_sent_at:
-            return f"진입 전(x={x:.2f}) VLM 최종 WAIT (seq {self.vlm['seq']})"
-        spat = self.spat_now()
-        if self.get_parameter("decision_mode").value not in ("vision_only", "vision_naive") \
-                and spat is not None and spat[0] != "GREEN":
-            return f"진입 전(x={x:.2f}) SPaT {spat[0]}"
+        if mode == "vlm" and self.vlm is not None:
+            if self.vlm["final"] == "WAIT" and self.vlm["received_s"] > self.goal_sent_at:
+                return f"진입 전(x={x:.2f}) VLM 최종 WAIT (seq {self.vlm['seq']})"
+            age = self.now_s() - (self.vlm["image_stamp_s"] or 0.0)
+            if age > self.get_parameter("vlm_max_age_s").value:
+                return f"진입 전(x={x:.2f}) VLM 판단 근거 영상 {age:.1f}s 지남"
+        if mode not in ("vision_only", "vision_naive"):
+            ok, why = self.signal_permission(x)
+            if not ok:
+                return f"진입 전(x={x:.2f}) {why}"
         return None
 
     def clear_reason(self, x):
@@ -484,6 +598,8 @@ class CrossingManager(Node):
             inst = (x - self.last_x) / (now - self.last_tick_t)
             self.speed_est = 0.7 * self.speed_est + 0.3 * max(0.0, inst)
         self.last_x = x
+        if x is not None:
+            self.last_valid_x = x
         if self.last_tick_t is not None and self.on_crosswalk(x):
             spat = self.spat_now()
             red = spat[0] != "GREEN" if spat is not None else self.cam == "RED"
@@ -497,7 +613,7 @@ class CrossingManager(Node):
                 self.get_logger().info("READY: Nav2, 위치, 판단 입력 수신")
         reason = ""
         if self.state in ("WAIT", "APPROACH", "HOLD"):
-            go, reason = self.go_decision()
+            go, reason = self.confirmed_go()
             if go:
                 self.send_goal("goal", "CROSSING", f"GO ({reason})")
             elif self.state == "WAIT" and self.get_parameter("start_mode").value == "goal_first":
@@ -525,6 +641,8 @@ class CrossingManager(Node):
                 self.get_logger().warn(f"{why} -> 횡단 취소")
                 self.goal_handle.cancel_goal_async()
                 self.goal_handle = None
+                # 취소 후에는 허가 2회를 처음부터 다시 센다 (실행 계약)
+                self.permits, self.vlm_go_streak, self.vlm_go_stamp = [], 0, None
                 self.set_state("HOLD", why)
             else:
                 why = self.clear_reason(x)
@@ -552,8 +670,11 @@ class CrossingManager(Node):
         # 받은 적만 있고 오래된 SPaT(시뮬 시계가 늦게 들어온 경우 등)는 준비로 보지 않음
         if mode not in ("vision_only", "vision_naive") and self.spat_now() is None:
             missing.append("spat")
-        if mode not in ("spat_only", "vlm") and self.cam == "UNKNOWN":  # 로봇 카메라 신호 인식을 쓰는 방법
+        cam_used = mode != "spat_only" and (mode != "vlm" or self.get_parameter("vlm_camera_check").value)
+        if cam_used and self.cam == "UNKNOWN":  # 로봇 카메라 신호 인식을 쓰는 방법
             missing.append("camera")
+        if self.get_parameter("yield_source").value == "det" and self.yield_info is None:
+            missing.append("yield")
         if self.get_parameter("hazard_source").value != "none" and self.hazard is None:
             missing.append("hazard")
         if mode == "vlm" and self.vlm is None:

@@ -320,12 +320,17 @@ class VlmDecisionNode(Node):
             with urllib.request.urlopen(http, timeout=g("request_timeout_s")) as r:
                 raw = json.loads(r.read().decode())
             text = raw["choices"][0]["message"]["content"]
+            # 최대 토큰에서 잘린 응답은 무효 (실행 계약: 정상 종료된 완전한 JSON만 사용, M4·M6 공통)
+            finished = raw["choices"][0].get("finish_reason") in (None, "stop")
             if self.perceiver:
-                # 최대 토큰에서 잘린 응답은 무효 (실행 계약)
-                parsed = vc.parse_response_p(text) if raw["choices"][0].get("finish_reason") in (None, "stop") \
+                parsed = vc.parse_response_p(text) if finished \
                     else {"hazard": "INVALID", "parse_error": "잘린 응답"}
-            else:
+            elif finished:
                 parsed = vc.parse_response_v2(text) if v2 else vc.parse_response(text)
+            else:
+                parsed = {"decision": "INVALID", "scene_description": "", "reasoning": "", "risk_factors": [],
+                          "confidence": None, "parse_error": f"잘린 응답 (finish_reason "
+                                                             f"{raw['choices'][0].get('finish_reason')})"}
         except Exception as e:
             err = repr(e)
             parsed = {"decision": "ERROR", "hazard": "ERROR", "scene_description": "", "reasoning": "", "risk_factors": [],
@@ -390,9 +395,11 @@ class VlmDecisionNode(Node):
             reason = f"VLM CLEAR 1회 (seq {seq}), 서로 다른 영상의 CLEAR 2회 필요"
         else:
             reason = f"VLM {hz} (seq {seq}): {why}"
+        # confirmed_frames: 이 위험 없음이 서로 다른 영상 CLEAR 몇 회를 묶은 것인지 (판단 노드의 허가 2회 계약)
         self.hazard_pub.publish(String(data=json.dumps({
             "t": round(self.now_s(), 3), "source": "vlm", "vehicles": [], "crosswalk_conflict": not clear,
-            "reason": reason, "image_stamp_s": stamp, "vlm_hazard": hz, "seq": seq}, ensure_ascii=False)))
+            "reason": reason, "image_stamp_s": stamp, "vlm_hazard": hz, "seq": seq,
+            "confirmed_frames": 2 if clear else 0}, ensure_ascii=False)))
 
 
 def main():

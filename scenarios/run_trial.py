@@ -598,6 +598,17 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
                 result["vlm_server"] = ensure_vlm_server(vcfg, model, log)
                 env["VLM_MODEL"] = model
                 env["VLM_URL"] = f"http://{vcfg.get('host', '127.0.0.1')}:{vcfg.get('port', 8080)}/v1/chat/completions"
+        # 횡단 중 양보용 공통 검출 노드 (모든 방법 같은 입력, common.yaml yield_perception)
+        ymode = (common.get("yield_perception") or {}).get("mode", "none")
+        result["yield_perception"] = ymode
+        if ymode == "det":
+            env["YIELD_PERCEPTION"] = "det"
+            env.setdefault("CALIBRATION", os.path.join(REPO, common["infra_camera"]["calibration"]))
+            dcfg = common.get("det_server") or {}
+            if dcfg.get("host"):
+                env["YIELD_PERCEPTION_ARGS"] = f"-p server_url:=http://{dcfg['host']}:{dcfg.get('port', 8090)}/detect"
+        elif "yield_source" not in mcfg:
+            cm_args += ["-p", "yield_source:=none"]
         def start_launcher(mode):
             return subprocess.Popen(
                 [os.path.join(REPO, common["ros"]["launcher"])] + ([] if viz else ["--no-viz"]) + cm_args,
@@ -737,7 +748,20 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
         result["green_ended_while_waiting"] = green_ended_while_waiting
         m = re.search(r"진입 기준선 (-?[0-9.]+)", open(mlog, encoding="utf-8", errors="replace").read()) \
             if os.path.exists(mlog) else None
-        result.update(summarize_timeseries(os.path.join(out, "timeseries.csv"), float(m.group(1)) if m else None))
+        mx = re.search(r"이탈 (-?[0-9.]+)", open(mlog, encoding="utf-8", errors="replace").read()) \
+            if os.path.exists(mlog) else None
+        result.update(summarize_timeseries(os.path.join(out, "timeseries.csv"), float(m.group(1)) if m else None,
+                                           clear_x=float(mx.group(1)) if mx else None,
+                                           nominal_speed_mps=float(mcfg.get("nominal_speed_mps", 0.70)),
+                                           safety_margin_s=float(mcfg.get("safety_margin_s", 5.0))))
+        # 진입 확정 시점 채점 (decision_correct는 셀 고정 정답 기준이라 비교용으로 유지): 진입을 확정했으면 그 순간의
+        # P∧C가 참이어야 맞음. C를 모르면(정답 위험 정보 없음) P만으로는 채점하지 않음. 진입하지 않은 시험은 None
+        # (놓친 진입은 decision_correct로 봄)
+        if result.get("committed"):
+            p, c = result.get("commit_P"), result.get("commit_C")
+            result["correct_commit"] = None if (p is None or c is None) else bool(p and c)
+        else:
+            result["correct_commit"] = None
         # 결과 범주: WAITED / ABORTED_BEFORE_ENTRY / CROSSED_CLEAN / CROSSED_RED_EXPOSED
         if result.get("collision"):
             result["category"] = "COLLISION"
@@ -803,10 +827,13 @@ def pet(occ):
     return round(r[0] - v[1] if v[1] < r[0] else v[0] - r[1], 2)
 
 
-def summarize_timeseries(path, commit_x=None):
+def summarize_timeseries(path, commit_x=None, clear_x=None, nominal_speed_mps=0.70, safety_margin_s=5.0):
     """위치 추정 오차, 진입 지연 등 시계열 요약.
     entry_delay_s: 보행자 녹색 시작부터 진입 확정(참 위치가 진입 기준선 통과)까지. 진입하지 않았으면 None
-    green_left_at_entry_s: 진입 확정 때 남은 녹색"""
+    green_left_at_entry_s: 진입 확정 때 남은 녹색
+    commit_*: 진입 확정 순간의 실행 계약 조건 (참 위치 기준). commit_P = 녹색 AND 점멸 아님 AND R >= tau(x),
+      tau(x) = max(0, clear_x - x) / nominal_speed_mps + safety_margin_s. commit_C = 정답 위험 정보 crosswalk_conflict가
+      거짓 (기록 열이 없거나 비었으면 None). 점멸 열이 없는 예전 기록은 점멸 아님으로 봄"""
     import csv
     if not os.path.exists(path):
         return {}
@@ -815,7 +842,8 @@ def summarize_timeseries(path, commit_x=None):
         return {}
     errs = [float(r["err_xy"]) for r in rows]
     out = {"loc_err_mean_m": round(sum(errs) / len(errs), 3), "loc_err_max_m": round(max(errs), 3),
-           "samples": len(rows), "commit_x": commit_x, "entry_delay_s": None, "green_left_at_entry_s": None}
+           "samples": len(rows), "commit_x": commit_x, "entry_delay_s": None, "green_left_at_entry_s": None,
+           "committed": False, "commit_tau_s": None, "commit_flashing": None, "commit_P": None, "commit_C": None}
     t_green = next((float(r["sim_t"]) for r in rows if r["spat_state"] == "GREEN"), None)
     entry = next((r for r in rows if commit_x is not None and float(r["gt_x"]) >= commit_x), None)
     if entry is not None:
@@ -823,6 +851,16 @@ def summarize_timeseries(path, commit_x=None):
             out["entry_delay_s"] = round(float(entry["sim_t"]) - t_green, 2)
         if entry["spat_state"] == "GREEN" and entry["spat_remaining"]:
             out["green_left_at_entry_s"] = float(entry["spat_remaining"])
+        out["committed"] = True
+        flashing = entry.get("spat_flashing") in ("1", "True", "true")
+        out["commit_flashing"] = flashing
+        if clear_x is not None:
+            tau = max(0.0, clear_x - float(entry["gt_x"])) / nominal_speed_mps + safety_margin_s
+            out["commit_tau_s"] = round(tau, 2)
+            out["commit_P"] = entry["spat_state"] == "GREEN" and not flashing and bool(entry["spat_remaining"]) \
+                and float(entry["spat_remaining"]) >= tau
+        if entry.get("gt_conflict") not in (None, ""):
+            out["commit_C"] = entry["gt_conflict"] not in ("1", "True", "true")
     return out
 
 
@@ -841,7 +879,7 @@ def main():
         ap.error("--value (또는 --green-left) 필요")
     result, out = run_trial(a.scenario, value, a.method, a.rep, a.viz or a.record, record=a.record)
     print(json.dumps({k: result.get(k) for k in ("trial_id", "outcome", "category", "decision", "expected_decision",
-                                                  "decision_correct", "green_left_at_go_s", "red_exposure_s",
+                                                  "decision_correct", "correct_commit", "green_left_at_go_s", "red_exposure_s",
                                                   "min_clearance_m", "yield_count", "yield_s",
                                                   "loc_err_mean_m", "wall_s", "error") if k in result},
                      ensure_ascii=False))
