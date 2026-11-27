@@ -170,6 +170,22 @@ class CrossingManager(Node):
         # 지연 포함 약 0.3 m)만큼 앞당김 (2026-10-29: 0.08이면 멈춘 로봇 앞부분이 횡단보도 안으로 9 cm 들어감)
         self.declare_parameter("commit_margin_m", 0.5)   # 0.8 m/s 제동 거리(약 0.32 m) + 지연. 0.6 m/s에서는 0.35
         self.declare_parameter("clear_margin_m", 0.09)
+        # ---- v5 (2026-11-28, 심사 반영) ----
+        # M0p: vision_naive에도 서로 다른 영상(검출 image_stamp) 허가 permit_confirm회 확인을 적용 (SPaT 조건은 없음)
+        self.declare_parameter("naive_permit_confirm", False)
+        # SPaT 오차 주입 (판단 노드가 받는 방송만 바꿈. 시뮬레이터 신호·로봇 카메라·채점(recorder의 /infra/spat)은 실제 신호 그대로):
+        #  spat_remaining_bias_s: 녹색일 때 방송 잔여시간에 더하는 값 (e1: +3 낙관 편향, e2: +4). 녹색이 실제로 끝난 뒤에도 믿음
+        #    (실제 종료 + bias)까지는 GREEN으로 믿는다 ("실제 녹색이 방송보다 bias만큼 일찍 종료")
+        #  spat_flashing_from_biased: 점멸 플래그를 편향된 잔여시간(<= spat_flash_s)으로 다시 계산 (e2). False면 실제 플래그(e1)
+        #  spat_bias_until_go_plus_s: >= 0이면 편향을 첫 출발 허가(GO) + 이 초까지만 적용하고 그 뒤 방송이 실제값으로 교정됨 (e3:
+        #    출발 뒤 하향 교정 — 확정선 전 재검사가 잡는지 보는 용도). < 0이면 항상 적용
+        self.declare_parameter("spat_remaining_bias_s", 0.0)
+        self.declare_parameter("spat_flashing_from_biased", False)
+        self.declare_parameter("spat_flash_s", 6.0)
+        self.declare_parameter("spat_bias_until_go_plus_s", -1.0)
+        self.green_end_belief = None      # 편향 주입 시 믿는 녹색 종료 시각 (ROS)
+        self.first_goal_sent_at = None
+        self.last_veto_hazard = None
         self.load_intersection_map()
 
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
@@ -330,10 +346,37 @@ class CrossingManager(Node):
             self.cam_onset_seen = False
         self.cam = msg.data
 
+    def spat_bias_active(self):
+        bias = float(self.get_parameter("spat_remaining_bias_s").value)
+        if bias == 0.0:
+            return 0.0
+        until = float(self.get_parameter("spat_bias_until_go_plus_s").value)
+        if until >= 0.0 and self.first_goal_sent_at is not None and self.now_s() >= self.first_goal_sent_at + until:
+            return 0.0   # e3: 출발 뒤 방송이 실제값으로 교정됨
+        return bias
+
     def on_spat(self, msg):
         sig = json.loads(msg.data)["signals"].get(self.get_parameter("spat_signal").value)
         if sig is not None:
-            self.spat = (sig["state"], float(sig["remaining"]), self.now_s(), bool(sig.get("flashing", False)))
+            state, remaining, flashing = sig["state"], float(sig["remaining"]), bool(sig.get("flashing", False))
+            bias = self.spat_bias_active()
+            if bias != 0.0:   # v5 SPaT 오차 주입 (방송만 바꿈)
+                now = self.now_s()
+                flash_s = float(self.get_parameter("spat_flash_s").value)
+                if state == "GREEN":
+                    remaining += bias
+                    self.green_end_belief = now + remaining
+                elif self.green_end_belief is not None and now < self.green_end_belief:
+                    # 실제 녹색은 끝났지만 편향된 방송은 아직 녹색이라고 믿음
+                    state, remaining = "GREEN", self.green_end_belief - now
+                    flashing = remaining <= flash_s
+                else:
+                    self.green_end_belief = None
+                if state == "GREEN" and self.get_parameter("spat_flashing_from_biased").value:
+                    flashing = remaining <= flash_s
+            else:
+                self.green_end_belief = None
+            self.spat = (state, remaining, self.now_s(), flashing)
             self.spat_seq += 1
 
     def required_time(self, x):
@@ -437,7 +480,15 @@ class CrossingManager(Node):
         self.hazard_seq += 1
 
     def on_veto(self, msg):
-        self.veto = (json.loads(msg.data), self.now_s())
+        v = json.loads(msg.data)
+        self.veto = (v, self.now_s())
+        hz = v.get("vlm_hazard")
+        if hz != self.last_veto_hazard:   # v5 C7: 의미 채널 차단/해제 사건 기록
+            self.log_event({"type": "veto_event", "from": self.last_veto_hazard, "to": hz, "raw_hazard": v.get("raw_hazard"),
+                            "state": v.get("state"), "image_stamp_s": v.get("image_stamp_s"), "publish_s": v.get("publish_s"),
+                            "clear_streak": v.get("clear_streak"), "blocked": v.get("blocked"), "seq": v.get("seq"),
+                            "manager_state": self.state})
+            self.last_veto_hazard = hz
 
     def veto_reason(self):
         """H: 신선한 VLM HAZARD 보고면 사유, 아니면 None.
@@ -608,7 +659,8 @@ class CrossingManager(Node):
         """(GO 여부, 근거). fusion·spat_only는 서로 다른 프레임 허가가 연속 permit_confirm번일 때만 GO (실행 계약).
         vlm은 on_vlm에서 영상별로 세고, 카메라 단독 비교 기준(vision_*)은 세지 않음."""
         go, reason = self.go_decision()
-        if self.get_parameter("decision_mode").value not in ("fusion", "spat_only"):
+        mode = self.get_parameter("decision_mode").value
+        if mode not in ("fusion", "spat_only") and not (mode == "vision_naive" and self.get_parameter("naive_permit_confirm").value):
             return go, reason
         if not go:
             self.permits = []
@@ -790,6 +842,8 @@ class CrossingManager(Node):
         goal.pose.pose.orientation.z = math.sin(gyaw / 2)
         goal.pose.pose.orientation.w = math.cos(gyaw / 2)
         self.goal_sent_at = self.now_s()
+        if kind == "goal" and self.first_goal_sent_at is None:
+            self.first_goal_sent_at = self.goal_sent_at
         self.goal_kind = kind
         self.goal_handle = None
         name = "정지선" if kind == "stop_line" else "횡단 목표"

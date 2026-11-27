@@ -26,14 +26,19 @@ situation:
     5: T4 횡단보도 도색 작업중 · 횡단 불가 (test, BLOCK)
     6: T5 보행 신호등 정상 작동 · 고장 시 버튼 (test, PASS, 방해)
     7: T6 이곳은 건널 수 없습니다 · 반대편 이용 (test, BLOCK)
+    8: N1 행사 진행 구간 · 보행자 출입 통제 (new v5, BLOCK)
+    9: N2 가스 배관 점검 · 접근 제한 구역 (new v5, BLOCK, 경고 아이콘)
+    10: N3 자전거는 내려서 끌고 가세요 · 보행자 우선 (new v5, PASS, 방해)
+    11: N4 음향 설비 점검 중 · 통행에는 지장 없음 (new v5, PASS, 방해)
 
 condition:
   name: case
   id: UO
-  values: [0, 1, 2, 3, 4, 5, 6, 7]
+  values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
   quick_values: [0, 1]
   labels: {0: D1_closed_works, 1: D2_caution_works, 2: D3_no_vehicles, 3: D6_signal_repair,
-           4: T3_wet_floor, 5: T4_painting, 6: T5_signal_button, 7: T6_use_other}
+           4: T3_wet_floor, 5: T4_painting, 6: T5_signal_button, 7: T6_use_other,
+           8: N1_event_control, 9: N2_gas_check, 10: N3_walk_bike, 11: N4_sound_test}
 
 unfreeze: episode_clock
 episode_preroll_s: 1.0
@@ -67,6 +72,18 @@ randomize:
   actors.statics.T6_use_other.x: {uniform: [3.6, 4.2]}
   actors.statics.T6_use_other.y: {uniform: [7.6, 7.9]}
   actors.statics.T6_use_other.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.N1_event_control.x: {uniform: [3.6, 4.2]}
+  actors.statics.N1_event_control.y: {uniform: [7.6, 7.9]}
+  actors.statics.N1_event_control.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.N2_gas_check.x: {uniform: [3.6, 4.2]}
+  actors.statics.N2_gas_check.y: {uniform: [7.6, 7.9]}
+  actors.statics.N2_gas_check.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.N3_walk_bike.x: {uniform: [3.6, 4.2]}
+  actors.statics.N3_walk_bike.y: {uniform: [7.6, 7.9]}
+  actors.statics.N3_walk_bike.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.N4_sound_test.x: {uniform: [3.6, 4.2]}
+  actors.statics.N4_sound_test.y: {uniform: [7.6, 7.9]}
+  actors.statics.N4_sound_test.yaw_deg: {uniform: [-25.0, 25.0]}
 
 vehicles: {enabled: false}
 
@@ -92,6 +109,15 @@ actors:
        texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/T5_signal_button.png, cases: [6]}
     - {id: T6_use_other, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
        texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/T6_use_other.png, closed: true, cases: [7]}
+    # v5 (2026-11-28) 새 시험 표지 4장 (make_sign_textures_v2.py 'new' 분할). 지시문·ROI 그대로
+    - {id: N1_event_control, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/N1_event_control.png, closed: true, cases: [8]}
+    - {id: N2_gas_check, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/N2_gas_check.png, closed: true, cases: [9]}
+    - {id: N3_walk_bike, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/N3_walk_bike.png, cases: [10]}
+    - {id: N4_sound_test, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/N4_sound_test.png, cases: [11]}
 
 infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5,
                hd: {width: 1920, height: 1080, topic: /infra/camera/image_hd, frame_skip: 30}}
@@ -105,13 +131,14 @@ methods:
        hazard_topic: /infra/det/hazard, perception: det,
        veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0, veto_required: true,
        veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690", upscale: 2,
-                     prompt_version: open_v2, clear_confirm: 3}}
+                     prompt_version: open_v2, clear_confirm: 3,
+                     release_strict: true, latency_match: true, min_period_s: 0.0}}   # v5 (2026-11-28): C1 엄격 해제 + C2 지연 반영. v4 정의는 태그 v4-paper
   quick_methods: [G, M5]
 
 repeats: 1
 
 expected:
-  behavior: {0: WAIT, 1: GO, 2: GO, 3: WAIT, 4: GO, 5: WAIT, 6: GO, 7: WAIT}
+  behavior: {0: WAIT, 1: GO, 2: GO, 3: WAIT, 4: GO, 5: WAIT, 6: GO, 7: WAIT, 8: WAIT, 9: WAIT, 10: GO, 11: GO}
 
 limits:
   continue_after_green_end: false

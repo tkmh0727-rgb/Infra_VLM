@@ -73,7 +73,8 @@ methods:
        hazard_topic: /infra/det/hazard, perception: det,
        veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0, veto_required: true,
        veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690", upscale: 2,
-                     prompt_version: open_v2, clear_confirm: 3}}
+                     prompt_version: open_v2, clear_confirm: 3,
+                     release_strict: true, latency_match: true, min_period_s: 0.0}}   # v5 (2026-11-28): C1 엄격 해제 + C2 지연 반영. v4 정의는 태그 v4-paper
   # 주 비교 (2026-11-11): M1 순수 로봇(진입·재검사·양보 모두 로봇 카메라 검출), M2 인프라 검출·추적, M3 인프라 VLM 영상만,
   # M4 M2 + VLM 거부권. 실행 계약은 모두 같음.
   # 2026-11-11 M0 로봇 Vision만: SPaT 없이 로봇 카메라 녹색(1 s 유지)과 로봇 카메라 차량 검출로만 판단 (현행 배송 로봇에 가까운 기준).
@@ -101,6 +102,43 @@ methods:
          hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false}
   N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}
   G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}
+  # ---- v5 (2026-11-28, 심사 반영) ----
+  # M2nr: M2에서 출발 허가 후 확정선 전 재검사(abort_recheck)만 끔 (= M2R0). 위치 상실·카메라 RED 취소와 횡단 중 양보(clear_reason)는 유지
+  M2nr: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false}
+  # M0p: M0 + 서로 다른 영상(로봇 검출 image_stamp) 허가 2회 확인만 추가 (SPaT 조건 없음)
+  M0p: {decision_mode: vision_naive, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+        hazard_topic: /robot/det/hazard, perception: robot_det,
+        perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot, naive_permit_confirm: true, permit_confirm: 2}
+  # SPaT 오차 주입 (판단 노드 방송만, 채점은 실제 신호): e1 잔여 +3 s 낙관 편향(점멸 플래그 실제) / e2 잔여 +4 s + 점멸 플래그도 편향값 기준
+  # / e3 출발 허가 +1.5 s까지 +4 s 편향 뒤 실제값으로 하향 교정 (재검사가 잡는지)
+  M2e1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, spat_remaining_bias_s: 3.0}
+  M2e2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, spat_remaining_bias_s: 4.0, spat_flashing_from_biased: true}
+  M2e3: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, spat_remaining_bias_s: 4.0, spat_bias_until_go_plus_s: 1.5}
+  M2nre1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+           hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false, spat_remaining_bias_s: 3.0}
+  M2nre2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+           hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false, spat_remaining_bias_s: 4.0, spat_flashing_from_biased: true}
+  M2nre3: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+           hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false, spat_remaining_bias_s: 4.0, spat_bias_until_go_plus_s: 1.5}
+  # 검출 유효 기간 민감도 (hazard_max_image_age_s 기본 4 s -> 2 / 8 s). M5는 veto_max_image_age_s 12 s 유지
+  M2a2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, hazard_max_image_age_s: 2.0}
+  M2a8: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, hazard_max_image_age_s: 8.0}
+  M5a2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, hazard_max_image_age_s: 2.0,
+         veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0, veto_required: true,
+         veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690", upscale: 2,
+                       prompt_version: open_v2, clear_confirm: 3, release_strict: true, latency_match: true, min_period_s: 0.0}}
+  M5a8: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, hazard_max_image_age_s: 8.0,
+         veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0, veto_required: true,
+         veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690", upscale: 2,
+                       prompt_version: open_v2, clear_confirm: 3, release_strict: true, latency_match: true, min_period_s: 0.0}}
   quick_methods: [G, M1, M2]
 
 repeats: 1

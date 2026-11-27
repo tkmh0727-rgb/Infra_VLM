@@ -590,6 +590,7 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             stdout=open(os.path.join(out, "logs", "recorder.log"), "w"), stderr=subprocess.STDOUT,
             start_new_session=True)
         procs.append(rec)
+        t_rec_wall = time.time()   # v5 C7: 실시간 계수(sim/wall) 추정용 (기록 시작 벽시계)
         cm_args = []
         for k, v in mcfg.items():  # 방식별 판단 노드 파라미터 그대로 전달 (인식 노드 설정 키는 제외)
             if k not in PERCEPTION_KEYS:
@@ -714,6 +715,7 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             if time.time() - t0 > lim.get("trial_wall_timeout_s", 1500):
                 break
         result["outcome"] = outcome
+        t_end_wall = time.time()
         try:  # S2/S3/S4: 차량과의 최소 간격 등 (Isaac 쪽 정답 계산)
             st_all = isaac.call("status") or {}
             # 이번 시험에 차량이 있을 때만 (같은 Isaac 세션의 이전 S2 상태가 남아 있어 S0 결과에 섞인 적 있음)
@@ -788,6 +790,12 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
                                            clear_x=float(mx.group(1)) if mx else None,
                                            nominal_speed_mps=float(mcfg.get("nominal_speed_mps", 0.70)),
                                            safety_margin_s=float(mcfg.get("safety_margin_s", 5.0))))
+        # v5 C7: 실시간 계수(기록 구간 sim 경과 / 벽시계 경과)와 취소 -> 정지 요약 (정답 위치·속도 기준)
+        try:
+            result.update(summarize_rtf_and_cancels(os.path.join(out, "timeseries.csv"), os.path.join(out, "logs", "events.jsonl"),
+                                                     t_rec_wall, t_end_wall, float(m.group(1)) if m else None))
+        except Exception as e:  # noqa: BLE001
+            log(f"rtf/cancel 요약 실패: {e!r}")
         # 진입 확정 시점 채점 (decision_correct는 셀 고정 정답 기준이라 비교용으로 유지): 진입을 확정했으면 그 순간의
         # P∧C가 참이어야 맞음. C를 모르면(정답 위험 정보 없음) P만으로는 채점하지 않음. 진입하지 않은 시험은 None
         # (놓친 진입은 decision_correct로 봄)
@@ -859,6 +867,58 @@ def pet(occ):
     if v[0] <= r[1] and r[0] <= v[1]:
         return 0.0
     return round(r[0] - v[1] if v[1] < r[0] else v[0] - r[1], 2)
+
+
+def summarize_rtf_and_cancels(ts_path, ev_path, t_rec_wall, t_end_wall, commit_x):
+    """v5 C7. rtf_est = timeseries sim 경과 / 기록 벽시계 경과 (기록기 기동 1-2 s 포함이라 약간 낮게 나옴).
+    cancels: 출발 뒤 확정선 전 취소(event CROSSING->HOLD, '진입 전')마다 취소 요청 sim 시각, 그때 정답 x·확정선까지 남은 거리,
+    정답 속도 |gt_vx| < 0.03 m/s가 2행 연속인 첫 시각(정지), 취소~정지 이동거리, 뒤에 재허가(GO)가 있었는지."""
+    import csv
+    out = {}
+    if not os.path.exists(ts_path):
+        return out
+    rows = list(csv.DictReader(open(ts_path, encoding="utf-8")))
+    if len(rows) >= 2:
+        span = float(rows[-1]["sim_t"]) - float(rows[0]["sim_t"])
+        wall = max(t_end_wall - t_rec_wall, 1e-6)
+        out["rtf_est"] = round(span / wall, 3)
+        out["rtf_sim_span_s"] = round(span, 1)
+        out["rtf_wall_span_s"] = round(wall, 1)
+    if not os.path.exists(ev_path):
+        return out
+    evs = []
+    with open(ev_path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if e.get("type") == "event":
+                evs.append(e)
+    cancels = []
+    for i, e in enumerate(evs):
+        if e.get("from") == "CROSSING" and e.get("to") == "HOLD" and "진입 전" in str(e.get("why", "")):
+            tc = float(e["t"])
+            at = min(rows, key=lambda r: abs(float(r["sim_t"]) - tc))
+            gx = float(at["gt_x"])
+            stop = None
+            after = [r for r in rows if float(r["sim_t"]) >= tc]
+            for k in range(len(after) - 1):
+                if abs(float(after[k]["gt_vx"])) < 0.03 and abs(float(after[k + 1]["gt_vx"])) < 0.03:
+                    stop = after[k]
+                    break
+            rego = next((float(x["t"]) for x in evs[i + 1:] if x.get("to") == "CROSSING"), None)
+            commit_t = next((float(r["sim_t"]) for r in rows if commit_x is not None and float(r["gt_x"]) >= commit_x), None)
+            cancels.append({"cancel_t": round(tc, 3), "why": e.get("why"), "gt_x_at_cancel": round(gx, 3),
+                            "dist_to_commit_m": None if commit_x is None else round(commit_x - gx, 3),
+                            "stop_t": None if stop is None else float(stop["sim_t"]),
+                            "stop_delay_s": None if stop is None else round(float(stop["sim_t"]) - tc, 2),
+                            "stop_dist_m": None if stop is None else round(float(stop["gt_x"]) - gx, 3),
+                            "regrant_t": rego, "commit_before_regrant": (commit_t is not None and commit_t > tc
+                                                                         and (rego is None or commit_t < rego))})
+    out["cancels"] = cancels
+    out["n_cancel_pre_commit"] = len(cancels)
+    return out
 
 
 def summarize_timeseries(path, commit_x=None, clear_x=None, nominal_speed_mps=0.70, safety_margin_s=5.0):
