@@ -28,6 +28,11 @@
            {"type": "slow", "slow_mps", "from_m", "to_m", "decel_mps2", "accel_mps2"}
                횡단보도 진입점 기준 경로 거리 [from_m, to_m]에서 slow_mps로 감속 후 그대로 통과 (S4 B: 진입)
 
+정지 장애물 (cfg["statics"], S 계열, 2026-11-07): [{id, shape: cone|box, x, y (world), radius/height (cone) 또는
+  size [sx, sy, sz] (box), enabled}]. prim은 /World/Actors/Statics/<id>에 만들고, 이번 시험에서 쓰지 않는 장애물은 숨김.
+  정답 위험 정보에 path_blocked(횡단보도 안 장애물이 로봇 진행 방향의 같은 줄에서 남긴 틈이 모두 0.9 m 미만, M2+와 같은 규칙)를
+  넣고 crosswalk_conflict에 더한다.
+
 정답(평가용) 위험 정보: /infra/gt/hazard (std_msgs/String, JSON, 10 Hz, S2와 같은 형식에 필드 추가)
   {"t", "vehicles": [{"id","x","y","yaw_deg","speed","in_crosswalk","eta_crosswalk_s","conflict",
                       "camera": {"in_view","visible_frac","occluded_frac"}}],   # map 좌표
@@ -44,7 +49,7 @@ import types
 import omni.kit.app
 import omni.timeline
 import omni.usd
-from pxr import Gf, Usd, UsdGeom
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
 SCRIPTS = "/home/tupa/infra_vlm_isaacsim/isaac_sim/scripts"
 ROBOT_BASE = "/World/Delivery_Robot/base_footprint"
@@ -86,6 +91,243 @@ def ensure_prim(v):
         x.AddScaleOp().Set(Gf.Vec3f(1, 1, 1))
     UsdGeom.Imageable(prim).MakeVisible()
     return prim
+
+
+STATICS_ROOT = "/World/Actors/Statics"
+STATIC_COLORS = {"cone": (0.95, 0.38, 0.05), "box": (0.62, 0.46, 0.27)}
+STATIC_RADIUS = {"board": 0.5, "paddle": 0.25, "person": 0.35}   # 정답 통로 막힘 판정용 반지름 (m)
+
+
+def _textured_quad(stage, path, w, h, tex, flip_u=False, normal=(1, 0, 0)):
+    """세로로 선 사각 판 (폭 w, 높이 h, 아래 끝 z=0, 법선 normal). 그림 파일 tex를 UsdPreviewSurface로 입힘.
+    flip_u: 뒷면용으로 그림을 좌우 반전해 뒤에서도 글자가 바로 읽히게 함."""
+    m = UsdGeom.Mesh.Define(stage, path)
+    hw = w / 2
+    nx = 1.0 if normal[0] >= 0 else -1.0
+    # 법선 +x 판: 왼쪽(-y)에서 오른쪽(+y)으로 u 증가. 법선 -x 판은 반대로 돌려 앞에서 본 것처럼 보이게 함
+    ys = [-hw, hw] if nx > 0 else [hw, -hw]
+    m.CreatePointsAttr([Gf.Vec3f(0, ys[0], 0), Gf.Vec3f(0, ys[1], 0), Gf.Vec3f(0, ys[1], h), Gf.Vec3f(0, ys[0], h)])
+    m.CreateFaceVertexCountsAttr([4])
+    m.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    m.CreateNormalsAttr([Gf.Vec3f(nx, 0, 0)] * 4)
+    m.SetNormalsInterpolation(UsdGeom.Tokens.faceVarying)
+    m.CreateDoubleSidedAttr(True)
+    u0, u1 = (1.0, 0.0) if flip_u else (0.0, 1.0)
+    st = UsdGeom.PrimvarsAPI(m).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
+    st.Set([Gf.Vec2f(u0, 0), Gf.Vec2f(u1, 0), Gf.Vec2f(u1, 1), Gf.Vec2f(u0, 1)])
+    mat = UsdShade.Material.Define(stage, path + "/Mat")
+    surf = UsdShade.Shader.Define(stage, path + "/Mat/Surf")
+    surf.CreateIdAttr("UsdPreviewSurface")
+    surf.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.7)
+    surf.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+    reader = UsdShade.Shader.Define(stage, path + "/Mat/StReader")
+    reader.CreateIdAttr("UsdPrimvarReader_float2")
+    reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+    reader.CreateOutput("result", Sdf.ValueTypeNames.Float2)
+    texs = UsdShade.Shader.Define(stage, path + "/Mat/Tex")
+    texs.CreateIdAttr("UsdUVTexture")
+    texs.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(tex)
+    texs.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("clamp")
+    texs.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("clamp")
+    texs.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+    texs.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    surf.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(texs.ConnectableAPI(), "rgb")
+    mat.CreateSurfaceOutput().ConnectToSource(surf.ConnectableAPI(), "surface")
+    UsdShade.MaterialBindingAPI.Apply(m.GetPrim()).Bind(mat)
+    return m
+
+
+def _xform_set(x, kind, vec):
+    """xformOp:<kind>를 op 순서에 더하고 값을 넣는다. 속성이 이미 있으면 그 정밀도(float3/double3)를 따른다."""
+    attr = x.GetPrim().GetAttribute(f"xformOp:{kind}")
+    use_float = attr.IsValid() and str(attr.GetTypeName()).startswith("float")
+    prec = UsdGeom.XformOp.PrecisionFloat if use_float else UsdGeom.XformOp.PrecisionDouble
+    op = {"translate": x.AddTranslateOp, "rotateXYZ": x.AddRotateXYZOp, "scale": x.AddScaleOp}[kind](prec)
+    op.Set((Gf.Vec3f if use_float else Gf.Vec3d)(*[float(v) for v in vec]))
+
+
+def _collide(prim, approx=None):
+    """정지 충돌체 (2026-11-14): 로봇이 물리적으로 부딪히고 라이다·Nav2가 장애물로 보게 함. 전에는 그림만 있어 통과했음."""
+    api = UsdPhysics.CollisionAPI.Apply(prim)
+    if approx:
+        from pxr import PhysxSchema
+        PhysxSchema.PhysxCollisionAPI.Apply(prim)
+        mesh_api = UsdPhysics.MeshCollisionAPI.Apply(prim)
+        mesh_api.CreateApproximationAttr().Set(approx)
+    return api
+
+
+def _cube(stage, path, size, pos, color=(0.85, 0.85, 0.85)):
+    c = UsdGeom.Cube.Define(stage, path)
+    c.CreateSizeAttr(1.0)
+    c.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+    x = UsdGeom.Xformable(c.GetPrim())
+    x.ClearXformOpOrder()
+    x.AddTranslateOp().Set(Gf.Vec3d(*pos))
+    x.AddScaleOp().Set(Gf.Vec3f(*size))
+    _collide(c.GetPrim())
+    return c
+
+
+def _build_board(stage, path, st):
+    """A형 입간판: 양면 그림판(폭 w, 높이 h)이 다리 위에 서 있음. 루트 Xform의 yaw로 방향(법선 +x가 앞면)."""
+    w, h = st.get("width", 1.0), st.get("height", 0.7)
+    base = st.get("base_z", 0.35)                       # 판 아래 끝 높이
+    tex = st["texture"]
+    root = UsdGeom.Xform.Define(stage, path)
+    for name, nx, flip in (("Front", 1, False), ("Back", -1, False)):   # 뒷면은 점 순서를 뒤집어 이미 바로 읽힘
+        q = _textured_quad(stage, f"{path}/{name}", w, h, tex, flip_u=flip, normal=(nx, 0, 0))
+        xf = UsdGeom.Xformable(q.GetPrim())
+        xf.ClearXformOpOrder()
+        xf.AddTranslateOp().Set(Gf.Vec3d(0.06 * nx, 0, base))
+    _cube(stage, f"{path}/Core", (0.1, w, h), (0, 0, base + h / 2))        # 판 사이 흰 몸체 (옆에서 보이는 두께)
+    for sy in (-1, 1):
+        _cube(stage, f"{path}/Leg{'L' if sy < 0 else 'R'}", (0.5, 0.05, 0.05), (0, sy * (w / 2 - 0.05), 0.025),
+              (0.3, 0.3, 0.3))
+        _cube(stage, f"{path}/Post{'L' if sy < 0 else 'R'}", (0.05, 0.05, base), (0, sy * (w / 2 - 0.05), base / 2),
+              (0.3, 0.3, 0.3))
+    return root.GetPrim()
+
+
+def _build_paddle(stage, path, st):
+    """신호수 팻말: 기둥 위 양면 원판 (앞면 front_texture, 뒷면 back_texture). 기둥은 base_z(손 높이, 기본 0 = 지면)에서
+    top_z까지. 사람 옆에 두거나 손 위치에 맞춰 든 것처럼 둔다."""
+    d = st.get("diameter", 0.45)
+    top = st.get("top_z", 1.9)                           # 팻말 윗부분 높이
+    base = st.get("base_z", 0.0)
+    root = UsdGeom.Xform.Define(stage, path)
+    for name, nx, flip, tex in (("Front", 1, False, st["front_texture"]), ("Back", -1, False, st.get("back_texture", st["front_texture"]))):
+        q = _textured_quad(stage, f"{path}/{name}", d, d, tex, flip_u=flip, normal=(nx, 0, 0))
+        xf = UsdGeom.Xformable(q.GetPrim())
+        xf.ClearXformOpOrder()
+        xf.AddTranslateOp().Set(Gf.Vec3d(0.01 * nx, 0, top - d))
+    pl = top - d / 2 - base
+    _cube(stage, f"{path}/Pole", (0.03, 0.03, pl), (0, 0, base + pl / 2), (0.6, 0.6, 0.6))
+    return root.GetPrim()
+
+
+def _pose_person(stage, prim, tweaks):
+    """사람 자산(Reallusion RL_BoneRoot 뼈대)의 정지 자세. Isaac People 애니메이션은 뼈 이름이 달라 쓸 수 없으므로
+    휴식 자세(restTransforms)에 관절별 회전을 더한 한 프레임짜리 SkelAnimation을 만들어 묶는다.
+    tweaks: {관절 이름(마지막 토큰): [[축 x, y, z], 각도(deg)]}  예: {"L_Upperarm": [[0, 0, 1], -70]} (팔 내림)"""
+    from pxr import UsdSkel, Vt
+    skels = [p for p in Usd.PrimRange(prim) if p.IsA(UsdSkel.Skeleton)]
+    if not skels:
+        return None
+    skel = UsdSkel.Skeleton(skels[0])
+    joints = list(skel.GetJointsAttr().Get() or [])
+    rest = list(skel.GetRestTransformsAttr().Get() or [])
+    if not joints or len(rest) != len(joints):
+        return None
+    ap = UsdSkel.Animation.Define(stage, prim.GetPath().AppendChild("PoseAnim"))
+    ap.GetJointsAttr().Set(Vt.TokenArray(joints))
+    T, R, S = [], [], []
+    for j, m in zip(joints, rest):
+        q = m.ExtractRotationQuat()
+        tw = (tweaks or {}).get(j.split("/")[-1])
+        if tw:
+            steps = [tw] if isinstance(tw[1], (int, float)) else tw     # [축, 각] 하나 또는 그 목록
+            for ax, ang in steps:
+                q = q * Gf.Quatd(Gf.Rotation(Gf.Vec3d(*ax), float(ang)).GetQuat())
+        T.append(Gf.Vec3f(*m.ExtractTranslation()))
+        R.append(Gf.Quatf(q.GetReal(), *q.GetImaginary()))
+        S.append(Gf.Vec3h(1, 1, 1))
+    ap.GetTranslationsAttr().Set(Vt.Vec3fArray(T))
+    ap.GetRotationsAttr().Set(Vt.QuatfArray(R))
+    ap.GetScalesAttr().Set(Vt.Vec3hArray(S))
+    UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([ap.GetPath()])
+    return ap
+
+
+PERSON_POSES = {   # 이름으로 고르는 자세 (관절 회전은 시행착오로 맞춘 값, 2026-11-14)
+    "stand": {"L_Upperarm": [[0, 0, 1], -70], "R_Upperarm": [[0, 0, 1], 70]},
+}
+
+
+def place_statics(cfg):
+    """정지 장애물 배치. cfg에 없는(또는 enabled: false인) 기존 장애물은 숨김. statics가 없는 시나리오도 호출해 이전 S 시험의
+    장애물을 치운다.
+    shape: cone | box (2026-11-07) | board (A형 입간판, texture) | paddle (팻말, front_texture/back_texture) |
+           person (asset USD 참조, 2026-11-14 U 셀). board/paddle/person은 yaw_deg로 앞면(+x) 방향을 정한다."""
+    stage = omni.usd.get_context().get_stage()
+    want = {st["id"]: st for st in (cfg or {}).get("statics", []) if st.get("enabled", True) is not False}
+    root = stage.GetPrimAtPath(STATICS_ROOT)
+    if root.IsValid():
+        for child in root.GetChildren():
+            if child.GetName() not in want:
+                hide(str(child.GetPath()))
+    for sid, st in want.items():
+        path = f"{STATICS_ROOT}/{sid}"
+        prim = stage.GetPrimAtPath(path)
+        shape = st.get("shape", "cone")
+        if shape in ("board", "paddle", "person"):
+            if not prim.IsValid():
+                UsdGeom.Xform.Define(stage, STATICS_ROOT)
+                if shape == "board":
+                    prim = _build_board(stage, path, st)
+                elif shape == "paddle":
+                    prim = _build_paddle(stage, path, st)
+                else:
+                    prim = stage.DefinePrim(path, "Xform")
+                    prim.GetReferences().AddReference(st["asset"])
+                    pose = st.get("pose", "stand")
+                    _pose_person(stage, prim, PERSON_POSES.get(pose, pose) if isinstance(pose, str) else pose)
+            x = UsdGeom.Xformable(prim)
+            x.ClearXformOpOrder()
+            # 이미 있는 xformOp 속성(자산이 가진 double, 전에 만든 float)과 정밀도를 맞춰야 AddXformOp가 오류를 안 냄
+            _xform_set(x, "translate", (st["x"], st["y"], float(st.get("z", 0.0))))
+            _xform_set(x, "rotateXYZ", (0, 0, float(st.get("yaw_deg", 0.0))))
+            if "scale" in st:
+                _xform_set(x, "scale", [st["scale"]] * 3 if not isinstance(st["scale"], list) else st["scale"])
+            UsdGeom.Imageable(prim).MakeVisible()
+            continue
+        if not prim.IsValid():
+            UsdGeom.Xform.Define(stage, STATICS_ROOT)
+            if shape == "cone":
+                g = UsdGeom.Cone.Define(stage, path)
+                g.CreateRadiusAttr(float(st.get("radius", 0.2)))
+                g.CreateHeightAttr(float(st.get("height", 0.7)))
+                g.CreateAxisAttr("Z")
+            else:
+                g = UsdGeom.Cube.Define(stage, path)
+                g.CreateSizeAttr(1.0)
+            g.CreateDisplayColorAttr([Gf.Vec3f(*STATIC_COLORS.get(shape, (0.5, 0.5, 0.5)))])
+            prim = g.GetPrim()
+            _collide(prim)      # 2026-11-14: 콘·상자도 물리 충돌체 (전에는 그림만)
+        x = UsdGeom.Xformable(prim)
+        x.ClearXformOpOrder()
+        if shape == "cone":
+            x.AddTranslateOp().Set(Gf.Vec3d(st["x"], st["y"], float(st.get("height", 0.7)) / 2))
+        else:
+            sx, sy, sz = st.get("size", [0.5, 0.5, 0.4])
+            x.AddTranslateOp().Set(Gf.Vec3d(st["x"], st["y"], sz / 2))
+            x.AddRotateXYZOp().Set(Gf.Vec3f(0, 0, float(st.get("yaw_deg", 0.0))))
+            x.AddScaleOp().Set(Gf.Vec3f(sx, sy, sz))
+        UsdGeom.Imageable(prim).MakeVisible()
+
+
+def statics_blocked(objs, rect, need_gap=0.9, row_m=0.8):
+    """objs: [(x, y, r)] map 좌표, rect: 횡단보도 map (x0, x1, y0, y1). infra_perception.path_blocked와 같은 규칙을
+    물체별 반지름으로. 반환 (막힘 여부, 가장 막힌 줄의 최대 틈 또는 None)."""
+    x0, x1, y0, y1 = rect
+    inside = sorted((x, y, r) for x, y, r in objs if x0 - r <= x <= x1 + r and y0 - r <= y <= y1 + r)
+    rows, worst = [], None
+    for o in inside:
+        if rows and o[0] - rows[-1][-1][0] <= row_m:
+            rows[-1].append(o)
+        else:
+            rows.append([o])
+    for row in rows:
+        ys = sorted((y - r, y + r) for _, y, r in row)
+        edges, cur = [], y0
+        gaps = []
+        for lo, hi in ys:
+            gaps.append(lo - cur)
+            cur = max(cur, hi)
+        gaps.append(y1 - cur)
+        g = max(gaps)
+        worst = g if worst is None else min(worst, g)
+    return (worst is not None and worst < need_gap), worst
 
 
 def hide(prim_path):
@@ -360,8 +602,12 @@ def resolve_delays(cfg, s2):
     by_id = {v["id"]: v for v in cfg["vehicles"]}
     if cfg.get("trigger") == "episode":
         preroll = float(cfg.get("episode_preroll_s", 0.0))
+        # delay_rel 기준 차량은 꺼져 있어도 출발 시각을 계산 (2026-11-08: V1에서 구급차를 끄면 기준 출발이 0으로 잡혀
+        # 같은 반복 번호의 V1·V2가 RTN 진입 시점을 공유하지 못했음)
+        refs = {v["delay_rel"]["to"] for v in cfg["vehicles"] if v.get("delay_rel")}
         for v in cfg["vehicles"]:
-            if v.get("t_edge") is not None and v.get("enabled", True) is not False:
+            used = v.get("enabled", True) is not False or v["id"] in refs
+            if v.get("t_edge") is not None and used:
                 # t_edge: 일정 속도로 달렸을 때 차량 상자가 횡단보도(여유 0)에 닿는 시각 (보행자 녹색 기준).
                 # 교차로 카메라는 진입 약 4.5 m 앞부터만 차량을 보므로(2026-11-04 투영 계산), 판단 시점(녹색 + 약 1.2 s)에
                 # 차량이 화면 안에 있도록 출발 시각을 도착 시각으로 정한다. 횡단보도를 안 지나는 경로(G4 직진)는 같은
@@ -379,7 +625,7 @@ def resolve_delays(cfg, s2):
                                             margin)), s[-1])
                 v["t_start"] = round(float(v["t_edge"]) - _travel_time(v, edge, s_enter), 3)
                 v["t_start_resolved"] = v["t_start"]
-            if "t_start" in v and v.get("enabled", True) is not False:
+            if "t_start" in v and used:
                 if preroll + float(v["t_start"]) < 0:
                     raise ValueError(f"{v['id']}: t_start {v['t_start']}가 사전 구간 -{preroll}s보다 이름")
                 v["delay_s"] = round(preroll + float(v["t_start"]), 3)
@@ -399,6 +645,7 @@ def resolve_delays(cfg, s2):
 
 
 def place_at_start(cfg):
+    place_statics(cfg)
     s2 = _s2()
     for v in cfg["vehicles"]:
         if v.get("enabled", True) is False:
@@ -430,6 +677,33 @@ def arm(cfg):
                 w2m["map_ref"][1] + dx * math.sin(ang) + dy * math.cos(ang), yaw - w2m["yaw_deg"])
 
     cam = _Camera()
+    # 정지 장애물 (map 좌표, 반지름) -- 정답 통로 막힘 판정용. 횡단보도 map 사각형은 world 사각형 꼭짓점을 옮겨 구함
+    statics_map = []
+    for stc in cfg.get("statics", []):
+        if stc.get("enabled", True) is False:
+            continue
+        mx_, my_, _ = to_map(stc["x"], stc["y"], 0.0)
+        sh0 = stc.get("shape", "cone")
+        if "radius" in stc or sh0 == "cone":
+            r_ = float(stc.get("radius", 0.2))
+        elif sh0 == "box":
+            r_ = max(stc.get("size", [0.5, 0.5])[:2]) / 2
+        else:
+            r_ = STATIC_RADIUS.get(sh0, 0.4)
+        statics_map.append((mx_, my_, r_, stc["id"], stc.get("shape", "cone")))
+    cw_corners = [to_map(xx, yy, 0.0) for xx in (rect[0], rect[1]) for yy in (rect[2], rect[3])]
+    cw_map = (min(c_[0] for c_ in cw_corners), max(c_[0] for c_ in cw_corners),
+              min(c_[1] for c_ in cw_corners), max(c_[1] for c_ in cw_corners))
+    blocked, max_gap = statics_blocked([(a_, b_, r_) for a_, b_, r_, *_ in statics_map], cw_map) if statics_map \
+        else (False, None)
+    # U 셀 (2026-11-14): closed: true인 정지 물체(폐쇄 표지)는 통로를 막지 않아도 정답은 "횡단보도 폐쇄" = 진입 금지.
+    # 정답 위험 정보(G)에는 path_blocked로 합쳐 넣고, 표지라는 것을 semantic_closed로 따로 남긴다
+    sem_closed = any(stc.get("closed") and stc.get("enabled", True) is not False for stc in cfg.get("statics", []))
+    blocked = blocked or sem_closed
+    st_statics = {"path_blocked": blocked, "semantic_closed": sem_closed,
+                  "max_gap_m": None if max_gap is None else round(max_gap, 2),
+                  "obstacles": [{"id": i_, "cls": sh_, "x": round(a_, 3), "y": round(b_, 3), "r": r_}
+                                for a_, b_, r_, i_, sh_ in statics_map]}
     resolve_delays(cfg, s2)
     sig = _load_signal_plan()
     veh = []
@@ -673,7 +947,8 @@ def arm(cfg):
                 st["last_pub"] = now
                 pub, msg_type = _publisher()
                 pub.publish(msg_type(data=json.dumps({
-                    "t": round(now, 3), "vehicles": vehicles_msg, "crosswalk_conflict": any_conflict,
+                    "t": round(now, 3), "vehicles": vehicles_msg,
+                    "crosswalk_conflict": any_conflict or st_statics["path_blocked"], **st_statics,
                     # 차량이 없는 장면(T 계열 빈 장면)도 "위험 없음"을 계속 발행 (판단 노드 READY와 위험 판단용)
                     "robot_clearance_m": round(min((i[7] for i in items), default=99.0), 3)})))
         except Exception as e:  # noqa: BLE001

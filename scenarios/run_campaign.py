@@ -33,6 +33,7 @@ def main():
     ap.add_argument("--methods", help="이 방식만 (쉼표 구분, 예: N,G)")
     ap.add_argument("--repeats", type=int, help="반복 횟수 (시나리오 파일의 repeats 대신)")
     ap.add_argument("--date", default=datetime.date.today().isoformat(), help="결과 폴더 날짜 (이어서 돌릴 때 지정)")
+    ap.add_argument("--record", action="store_true", help="시험마다 화면·로봇 카메라·교차로 카메라 영상 녹화 (샘플 영상용, 시각화 포함)")
     a = ap.parse_args()
 
     common, sc = load_config(a.scenario)
@@ -75,7 +76,7 @@ def main():
                     print(f"[campaign] {i}/{len(plan)} {tid}: 이미 있음 ({prev}), 건너뜀")
                     continue
                 print(f"[campaign] {i}/{len(plan)} {tid}: 이전 결과 {prev} -> 다시 실행")
-            res, _ = run_trial(a.scenario, r, m, k, results_root=root, date=a.date)
+            res, _ = run_trial(a.scenario, r, m, k, viz=a.record, results_root=root, date=a.date, record=a.record)
             w.writerow({k2: (json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
                         for k2, v in res.items()})
             f.flush()

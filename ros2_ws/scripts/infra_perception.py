@@ -109,7 +109,7 @@ def _rect_dist(x, y, rect):
 
 def assess(tracks, *, crosswalk, robot_x, robot_clear_x, robot_speed=0.70, eta_horizon_s=5.0,
            vehicle_radius_m=1.2, stopped_mps=0.5, robot_width_m=0.7, pass_margin_m=0.2, cone_radius_m=0.2,
-           static_classes=("cone", "barrier")):
+           static_classes=("cone", "barrier", "debris")):
     """tracks: Tracker 출력 (map 좌표). crosswalk: map (x0, x1, y0, y1). 반환: 위험 메시지 dict (GT 형식 + obstacles)."""
     hz = max(eta_horizon_s, (robot_clear_x - robot_x) / robot_speed + 1.0) if robot_x < robot_clear_x \
         else eta_horizon_s
@@ -181,4 +181,5 @@ def path_blocked(points, crosswalk, radius, need_gap, row_m=0.8):
         gaps = [edges[i + 1] - edges[i] for i in range(0, len(edges), 2)]
         g = max(gaps)
         worst = g if worst is None else min(worst, g)
-    return (worst is not None and worst < need_gap), worst
+    # 좌표가 numpy 실수면 비교 결과가 numpy.bool_이라 json.dumps가 실패함 (2026-11-08): 기본 형으로 돌려줌
+    return bool(worst is not None and worst < need_gap), (None if worst is None else float(worst))

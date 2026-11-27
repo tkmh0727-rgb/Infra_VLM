@@ -55,9 +55,15 @@ yield_perception:
   mode: det
 
 infra_camera:
-  # 인프라 카메라를 쓰는 방식(M2+·M4·M6)이 쓰는 보정값. 실제 설치처럼 고정 오차를 넣은 측정값 (2026-11-05).
-  # 참값은 configs/infra_camera_dero.yaml (오차 분석용)
-  calibration: configs/infra_camera_dero_measured.yaml
+  # 교차로 카메라 시점 (2026-11-09, scenarios/camera_view.py). 시점을 바꿀 때는 view만 바꾼다.
+  #   view: 참값 시점 파일 (위치·자세·초점거리·해상도). 시험마다 Isaac 카메라를 이 값으로 맞춘다.
+  #   인식(M2+ 지면 투영, M4/M6/H 시각 표시)은 view에 measured_error를 넣은 측정 보정값을 시험 폴더에 만들어 쓴다.
+  #   calibration을 적으면 측정값을 만들지 않고 그 파일을 쓴다 (오차 분석용).
+  # 예전 시점(2026-10-15, 11-09 이전 결과 전부): translate [6.2, 1.1, 5.3], orient [0.79152359, 0.38254410, 0.20739142, 0.42911445]
+  # 2026-11-11 v2: 북서 보도 기둥에서 동쪽 접근 차로까지 봄 (configs/infra_camera_dero_v2.yaml 머리말). 11-09-main 결과는 v1
+  # 2026-11-12 v3: 같은 기둥, 높이 6.0 m로 낮춤 (configs/infra_camera_dero_v3.yaml 머리말). 11-11-v2 결과는 v2
+  view: configs/infra_camera_dero_v4.yaml
+  measured_error: {translate_m: [0.10, -0.10, 0.05], rpy_deg: [0.5, -0.5, 0.3]}
 
 ros:
   launcher: ros2_ws/scripts/run_crossing_demo.sh

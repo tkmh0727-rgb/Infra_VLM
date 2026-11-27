@@ -76,7 +76,9 @@ class VlmDecisionNode(Node):
         p("request_timeout_s", 120.0)
         p("jpeg_quality", 85)
         p("log_dir", "")
-        p("extra_body", "{}")              # 서버별 추가 요청 필드 (JSON). llama.cpp 재현성: {"cache_prompt": false, "seed": 0}
+        p("extra_body", "{}")              # 서버별 추가 요청 필드 (JSON). llama.cpp: {"cache_prompt": true, "seed": 0}
+        # cache_prompt: 같은 시스템 지시문 앞부분의 KV를 재사용 (2026-11-09 측정: 8B 낱장 4장, 차량 장면 1.83 -> 1.42 s,
+        # 빈 장면 1.13 -> 0.83 s, 출력 같음). 끄면 응답 2회가 계약 신선도 3 s를 넘겨 M3가 차량 있는 장면에서 출발 못 함
         # 입력 v2 (docs/vlm_model_design.md): 최근 프레임 + 시각 표시 + 필요 시간 + 지각->판단 스키마
         p("input_version", 2)              # 1: 이전 단일 프레임 형식 (vlm_context v1), 2: 아래 설정
         p("layout", "grid")                # grid (2x2 한 장) | multi (여러 장) | single (현재 1장)
@@ -99,10 +101,24 @@ class VlmDecisionNode(Node):
         # perceiver: CLEAR 2회의 영상 간격 상한. 발행하는 영상 시각은 최신 쪽(신선도는 판단 노드가 3 s로 봄).
         # 2026-11-04: 오래된 쪽 시각을 내면 8B 응답 1.5 s x 2 = 3 s라 영상 나이 기준에 늘 걸려 GO가 거의 안 나옴
         p("pair_max_span_s", 2.5)
+        # E2 계약 제거 (확인 1회): 1이면 최신 응답 하나가 CLEAR면 위험 없음 (confirmed_frames 1). 판단 노드 permit_confirm:=1과 함께
+        p("clear_confirm", 2)
+        # perceiver: 각 응답은 그 응답(발행) 시점에 근거 영상이 이 나이 이내였을 때만 허가로 센다 (판단 노드가 검출기
+        # 허가를 틱마다 3 s로 보는 것과 같은 기준). 2026-11-09: 판단 노드가 묶인 두 영상 중 오래된 쪽을 3 s로 봤더니
+        # 응답 간격이 더해져 M3가 25회 모두 출발 못 함 -> 판단 노드는 최신 영상만 보고, 각 영상의 신선도는 여기서 본다
+        p("max_image_age_s", 4.0)   # 판단 노드 hazard_max_image_age_s와 같게 (2026-11-09 3 -> 4 s)
         # 시뮬이 실제보다 느리면(Isaac 약 0.25배) 응답이 ROS 시간으로 실제의 1/4만 걸린 것처럼 보임 (2026-11-05:
         # 실제 1.3 s, ROS 0.33 s). 발행을 ROS 시간으로도 실제 걸린 시간만큼 늦춤. 실제 배치는 ROS 시간 = 실제 시간이라 효과 없음
         p("match_wall_latency", True)
         p("extra_latency_s", 0.0)          # 추가 지연 (ROS 시간, 지연 영향 제거 실험용)
+        # M4 기하 보조 (perceiver_prompt 6, 2026-11-09): 검출기 위험 메시지(det_topic)의 트랙(위치·속도·상자)을 받아 프레임마다
+        # 가장 가까운(det_tol_s 이내) 메시지의 상자를 MAGENTA V1…로 그리고, 현재 프레임 트랙의 기하 설명을 글로 준다
+        # (vlm_context.geometry_line). VLM은 행동 가설·위험만 답한다. 비우면 사용 안 함
+        p("det_topic", "")
+        p("det_tol_s", 0.35)
+        p("det_now_lag_s", 1.0)      # 현재 프레임에 붙일 최근 검출 판정의 최대 나이 (nearest_det 참고)
+        # 거부권(M4) HAZARD는 서로 다른 영상의 HAZARD 응답이 이 횟수 연속일 때만 낸다 (허가 2회 계약과 대칭). 1이면 즉시(M3)
+        p("hazard_confirm", 1)
         g = lambda n: self.get_parameter(n).value
 
         with open(os.path.expanduser(g("intersection_map")), encoding="utf-8") as f:
@@ -110,6 +126,8 @@ class VlmDecisionNode(Node):
         self.intersection, cw = vc.intersection_context(imap, g("crosswalk_id"))
         self.signal_group = cw["signal"]
         self.crosswalk_x = cw["x_range"]
+        self.crosswalk_rect = (*cw["x_range"], *cw["y_range"])   # map (x0, x1, y0, y1), P6 기하 설명용
+        self.dets = []             # (영상 시각, 검출기 위험 메시지 dict) 최근 몇 초 (det_topic)
 
         self.tf = Buffer()
         TransformListener(self.tf, self)
@@ -124,6 +142,8 @@ class VlmDecisionNode(Node):
         self.create_subscription(String, g("spat_topic"), self.on_spat, 10)
         self.create_subscription(String, "/crossing_manager/status",
                                  lambda m: setattr(self, "robot_state", m.data.split(" ")[0] or "UNKNOWN"), 10)
+        if g("det_topic"):
+            self.create_subscription(String, g("det_topic"), self.on_det, 10)
         self.pub = self.create_publisher(String, g("decision_topic"), 10)
         self.create_timer(0.2, self.update_speed)
 
@@ -158,6 +178,34 @@ class VlmDecisionNode(Node):
             self.image = (msg, self.now_s())
             self.frames.append((stamp, msg))
             self.frames = [f for f in self.frames if f[0] >= stamp - keep]
+
+    def on_det(self, msg):
+        d = json.loads(msg.data)
+        st = d.get("image_stamp_s")
+        if st is None:
+            return
+        with self.lock:
+            if self.dets and self.dets[-1][0] == st:   # 같은 판정이 publish_hz로 반복 발행됨
+                return
+            self.dets.append((st, d))
+            self.dets = [x for x in self.dets if x[0] >= st - 6.0]
+
+    def nearest_det(self, stamp, newest=False):
+        """영상 시각에 가장 가까운(det_tol_s 이내) 검출기 메시지 또는 None.
+        newest: 현재 프레임. 검출기 결과는 지연(0.3-0.6 s) 뒤에 오므로 현재 프레임과 같은 시각의 판정은 아직 없다 ->
+        요청 시점에 있는 가장 최근 판정을 det_now_lag_s까지 거슬러 쓴다 (2026-11-10: 0.35 s 허용만으로는 응답의 절반에서
+        '추적 차량 없음'으로 보내 VLM이 '추적 안 된 차량'으로 UNKNOWN/HAZARD를 냈음). 실제 로봇도 같은 입력."""
+        with self.lock:
+            dets = list(self.dets)
+        if not dets:
+            return None
+        tol = self.get_parameter("det_tol_s").value
+        past = [x for x in dets if x[0] <= stamp + tol]
+        if newest and past:
+            best = max(past, key=lambda x: x[0])
+            return best[1] if stamp - best[0] <= max(tol, self.get_parameter("det_now_lag_s").value) else None
+        best = min(dets, key=lambda x: abs(x[0] - stamp))
+        return best[1] if abs(best[0] - stamp) <= tol else None
 
     def on_spat(self, msg):
         d = json.loads(msg.data)
@@ -224,7 +272,7 @@ class VlmDecisionNode(Node):
         n, dt = g("history"), g("history_dt")
         if g("layout") == "single":
             n = 1
-        picked, labels, raw = [], [], []
+        picked, labels, raw, recs = [], [], [], []
         for k in range(n):
             target = img_stamp - (n - 1 - k) * dt
             st, m = min(frames, key=lambda f: abs(f[0] - target))
@@ -245,6 +293,24 @@ class VlmDecisionNode(Node):
                                    robot_fill=g("robot_fill"))
             picked.append(img)
             labels.append("t (now)" if k == n - 1 else f"t-{(n - 1 - k) * dt:.1f}s")
+            recs.append(self.nearest_det(st, newest=(k == n - 1)) if g("det_topic") else None)
+        geometry_lines = None
+        if g("det_topic"):
+            # 트랙 라벨은 요청 안에서 일정 (현재 프레임부터 거슬러 처음 나오는 순서로 V1, V2…)
+            tlabels = {}
+            for rec in reversed(recs):
+                for v in (rec or {}).get("vehicles") or []:
+                    tlabels.setdefault(v["id"], f"V{len(tlabels) + 1}")
+            import vlm_overlay as vo
+            for img, rec in zip(picked, recs):
+                if rec:
+                    vo.draw_tracks(img, rec.get("vehicles") or [], tlabels)
+            now_rec = recs[-1]
+            old_rec = next((r for r in recs if r), None)
+            now_vs = (now_rec or {}).get("vehicles") or []
+            old_vs = {v["id"]: v for v in ((old_rec or {}).get("vehicles") or [])} if old_rec is not now_rec else {}
+            geometry_lines = [vc.geometry_line(tlabels[v["id"]], v, old_vs.get(v["id"]), self.crosswalk_rect,
+                                               dt_s=(n - 1) * dt) for v in now_vs]
         q = [cv2.IMWRITE_JPEG_QUALITY, int(g("jpeg_quality"))]
         if g("layout") == "grid" and n > 1:
             import vlm_overlay as vo
@@ -267,6 +333,8 @@ class VlmDecisionNode(Node):
         ctx = vc.build_context(robot=robot, image_meta=image_meta, intersection=self.intersection,
                                spat=spat_ctx, include_spat=bool(g("include_spat")))
         ctx["_frame_labels"] = labels
+        ctx["_geometry_lines"] = geometry_lines
+        ctx["_det_stamps"] = [None if r is None else r.get("image_stamp_s") for r in recs]
         self.last_raw = raw  # 기록용 (표시 없는 원본 + 그린 로봇 위치): 시각 표시를 바꿔 오프라인 재시험
         return ctx, jpgs
 
@@ -303,9 +371,10 @@ class VlmDecisionNode(Node):
         g = lambda n: self.get_parameter(n).value
         v2 = g("input_version") == 2
         labels = ctx.pop("_frame_labels", None)
+        geo, det_stamps = ctx.pop("_geometry_lines", None), ctx.pop("_det_stamps", None)
         if self.perceiver:
             req = vc.build_request_p(ctx, jpg, model=g("model"), layout=g("layout"), frame_labels=labels,
-                                     version=g("perceiver_prompt"))
+                                     version=g("perceiver_prompt"), geometry_lines=geo)
         elif v2:  # snapshot이 layout에 맞춰 jpg 목록을 만듦 (grid: 격자 1장, multi: n장, single: 1장)
             req = vc.build_request_v2(ctx, jpg, model=g("model"), layout=g("layout"), frame_labels=labels,
                                       time_margin=bool(g("time_margin")))
@@ -353,12 +422,18 @@ class VlmDecisionNode(Node):
                            "publish_s": round(t_pub_ros, 3),     # 지연 맞춤 뒤 발행 시각 (ROS)
                            "image_age_at_response_s": round(t_pub_ros - ctx["image"]["stamp_s"], 3)},
                    context=ctx)
+        if geo is not None:   # P6: VLM에 준 검출기 기하 설명과 프레임별로 쓴 검출 메시지의 영상 시각
+            out["geometry_lines"], out["det_stamps"] = geo, det_stamps
         self.pub.publish(String(data=json.dumps(out, ensure_ascii=False)))
         if self.perceiver:
-            hz = "HAZARD" if parsed["hazard"] == "CLEAR" and parsed.get("consistency") else parsed["hazard"]
+            # 자기모순: CLEAR인데 위험 근거 -> HAZARD (안전 우선), HAZARD인데 근거 없음(P6) -> UNKNOWN (거부권 없음)
+            hz = parsed["hazard"]
+            if parsed.get("consistency"):
+                hz = "HAZARD" if hz == "CLEAR" else ("UNKNOWN" if hz == "HAZARD" else hz)
             why = parsed.get("consistency") or str(parsed.get("reasoning") or parsed.get("parse_error") or "")[:80]
             with self.lock:
-                self.results = (self.results + [(hz, ctx["image"]["stamp_s"], self.n, why)])[-2:]
+                self.results = (self.results + [(hz, ctx["image"]["stamp_s"], self.n, why,
+                                                 t_pub_ros - ctx["image"]["stamp_s"])])[-2:]
         self.get_logger().info(f"#{self.n} {out['decision']} (wall {out['timing']['latency_wall_s']} s, "
                                f"ros {out['timing']['latency_ros_s']} s) {str(out.get('reasoning'))[:100]}")
         if self.log_dir:
@@ -382,13 +457,26 @@ class VlmDecisionNode(Node):
             res = list(self.results)
         if not res:
             return
-        hz, stamp, seq, why = res[-1]
+        hz, stamp, seq, why, age = res[-1]
+        if hz == "HAZARD" and self.get_parameter("hazard_confirm").value >= 2 \
+                and not (len(res) == 2 and res[0][0] == "HAZARD" and res[0][1] != stamp):
+            hz, why = "UNKNOWN", f"VLM HAZARD 1회 (seq {seq}), 서로 다른 영상의 HAZARD 2회 필요: {why}"
         span = abs(res[-1][1] - res[0][1]) if len(res) == 2 else None
-        clear = len(res) == 2 and all(r[0] == "CLEAR" for r in res) and span > 0 \
-            and span <= self.get_parameter("pair_max_span_s").value
+        max_age = self.get_parameter("max_image_age_s").value
+        stale = [r for r in res if r[4] > max_age]   # 응답 시점에 이미 오래된 영상은 허가로 세지 않음
+        if self.get_parameter("clear_confirm").value <= 1:   # E2: 확인 1회
+            res = res[-1:]
+            stale = [r for r in res if r[4] > max_age]
+            span = None
+            clear = hz == "CLEAR" and not stale
+        else:
+            clear = len(res) == 2 and all(r[0] == "CLEAR" for r in res) and span > 0 \
+                and span <= self.get_parameter("pair_max_span_s").value and not stale
         if clear:
             stamp = max(r[1] for r in res)
             reason = None
+        elif hz == "CLEAR" and stale:
+            reason = f"VLM 응답 때 영상 나이 {max(r[4] for r in stale):.1f}s > {max_age}s (seq {stale[-1][2]})"
         elif hz == "CLEAR" and span is not None and span > self.get_parameter("pair_max_span_s").value:
             reason = f"VLM CLEAR 2회 영상 간격 {span:.1f}s > {self.get_parameter('pair_max_span_s').value}s"
         elif hz == "CLEAR":
@@ -399,7 +487,10 @@ class VlmDecisionNode(Node):
         self.hazard_pub.publish(String(data=json.dumps({
             "t": round(self.now_s(), 3), "source": "vlm", "vehicles": [], "crosswalk_conflict": not clear,
             "reason": reason, "image_stamp_s": stamp, "vlm_hazard": hz, "seq": seq,
-            "confirmed_frames": 2 if clear else 0}, ensure_ascii=False)))
+            "confirmed_frames": len(res) if clear else 0,
+            # 허가에 쓰인 응답들의 영상 시각·seq·응답 때 영상 나이 (판단 노드 신선도는 최신 시각만 봄, 각 영상은 여기서)
+            "image_stamps": [round(r[1], 3) for r in res], "seqs": [r[2] for r in res],
+            "image_ages_at_response": [round(r[4], 3) for r in res]}, ensure_ascii=False)))
 
 
 def main():

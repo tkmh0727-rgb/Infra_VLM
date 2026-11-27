@@ -69,6 +69,18 @@ def prepare(cfg):
     if vg is not None and vg.is_valid():
         vg.set_disabled(not cfg.get("vehicles_enabled", True))
     report["graphs_reenabled"] = enabled
+
+    # 1-1) 로봇 카메라 영상 시각을 /clock과 맞춤 (2026-11-08: ZED 그래프의 resetSimulationTimeOnStop이 켜져 있어
+    #      시험마다 영상 시각이 0부터 다시 시작했고, /clock은 Isaac 실행부터 계속 흘러 영상 나이가 수백~수천 초로
+    #      보였음. 로봇 시점 검출(R+S)의 신선도 계약이 늘 실패). 실제 ZED는 시스템 시각을 쓰므로 해당 없음.
+    stage = omni.usd.get_context().get_stage()
+    fixed = 0
+    for prim in Usd.PrimRange(stage.GetPrimAtPath("/World/Delivery_Robot")):
+        attr = prim.GetAttribute("inputs:resetSimulationTimeOnStop")
+        if attr and attr.Get():
+            attr.Set(False)
+            fixed += 1
+    report["camera_stamp_reset_fixed"] = fixed
     report["vehicles_enabled"] = bool(cfg.get("vehicles_enabled", True))
 
     # 2) 신호: 다음 Play가 "보행자 녹색 green_left_s초 남음"에서 멈춘 채 시작
@@ -103,8 +115,10 @@ def prepare(cfg):
         if path not in used:
             sv["hide"](path)
     if cfg.get("actors"):
-        sv["place_at_start"](cfg["actors"])
+        sv["place_at_start"](cfg["actors"])   # 정지 장애물(statics) 배치·정리 포함
         report["actors"] = [v["id"] for v in cfg["actors"]["vehicles"]]
+    else:
+        sv["place_statics"]({})               # 이전 S 시험의 장애물 치움
 
     # 3-2) S2: 시나리오 전용 우회전 차량을 시작 위치에 둠
     if cfg.get("s2_vehicle"):
@@ -181,13 +195,55 @@ INFRA_CAM = "/World/Infrastructure/Cameras/IntersectionCamera"
 INFRA_CAM_GRAPH = "/World/Infrastructure/Graphs/InfraCameraROS"
 
 
-def ensure_infra_camera_graph(width=640, height=360, topic="/infra/camera/image", frame_skip=5):
-    """교차로 카메라 -> ROS 이미지 발행 그래프 (없으면 생성). frame_skip=5면 60 fps 중 10 Hz(sim)."""
+INFRA_CAM_DUP = "/World/IntersectionCamera"   # 예전 최상위 복제 카메라 (같은 값 유지)
+
+
+def set_infra_camera_pose(stage, pose):
+    """시점 파일 값(scenarios/camera_view.isaac_pose)을 교차로 카메라에 넣음. 장면 USD에 저장된 자세와 무관하게 시험마다 같게."""
+    for path in (INFRA_CAM, INFRA_CAM_DUP):
+        prim = stage.GetPrimAtPath(path)
+        if not prim.IsValid():
+            continue
+        t = prim.GetAttribute("xformOp:translate")
+        t.Set(type(t.Get())(*pose["translate"]))
+        o = prim.GetAttribute("xformOp:orient")
+        w, x, y, z = pose["orient_wxyz"]
+        o.Set(type(o.Get())(w, x, y, z))
+        cam = UsdGeom.Camera(prim)
+        cam.GetFocalLengthAttr().Set(pose["focal_length_mm"])
+        cam.GetHorizontalApertureAttr().Set(pose["horizontal_aperture_mm"])
+        cam.GetVerticalApertureAttr().Set(pose["vertical_aperture_mm"])
+    return {k: pose[k] for k in ("translate", "orient_wxyz")}
+
+
+def ensure_infra_camera_graph(width=640, height=360, topic="/infra/camera/image", frame_skip=5, camera_pose=None,
+                              hd=None, graph_path=INFRA_CAM_GRAPH):
+    """교차로 카메라 -> ROS 이미지 발행 그래프 (없으면 생성). frame_skip=5면 60 fps 중 10 Hz(sim).
+    camera_pose가 있으면 먼저 카메라를 그 시점으로 맞추고, 해상도가 바뀌었으면 그래프를 다시 만든다.
+    hd (2026-11-14, U 셀): {width, height, topic, frame_skip} 같은 카메라의 고해상도 저속 출력을 두 번째 그래프(…HD)로 더 만든다.
+    VLM 장면 상태 채널이 표지 글자를 읽으려면 1080p가 필요하고, 검출기는 640x360 그대로 쓴다. hd가 없으면 HD 그래프는 지운다."""
     stage = omni.usd.get_context().get_stage()
-    if stage.GetPrimAtPath(INFRA_CAM_GRAPH).IsValid():
-        return {"graph": INFRA_CAM_GRAPH, "created": False}
+    report = {"graph": graph_path}
+    if camera_pose:
+        report["camera_pose"] = set_infra_camera_pose(stage, camera_pose)
+    if graph_path == INFRA_CAM_GRAPH:
+        hd_graph = INFRA_CAM_GRAPH + "HD"
+        if hd:
+            report["hd"] = ensure_infra_camera_graph(**dict({"frame_skip": 30, "topic": topic + "_hd"}, **hd),
+                                                     graph_path=hd_graph)
+        elif stage.GetPrimAtPath(hd_graph).IsValid():
+            stage.RemovePrim(hd_graph)
+            report["hd"] = "removed"
+    gp = stage.GetPrimAtPath(graph_path)
+    if gp.IsValid():
+        rp = stage.GetPrimAtPath(graph_path + "/RenderProduct")
+        size = [rp.GetAttribute(f"inputs:{k}").Get() for k in ("width", "height")] if rp.IsValid() else None
+        if size == [int(width), int(height)]:
+            return dict(report, created=False)
+        stage.RemovePrim(graph_path)
+        report["recreated_for_size"] = [int(width), int(height)]
     keys = og.Controller.Keys
-    og.Controller.edit({"graph_path": INFRA_CAM_GRAPH, "evaluator_name": "execution"}, {
+    og.Controller.edit({"graph_path": graph_path, "evaluator_name": "execution"}, {
         keys.CREATE_NODES: [
             ("OnPlaybackTick", "omni.graph.action.OnPlaybackTick"),
             ("Context", "isaacsim.ros2.bridge.ROS2Context"),
@@ -211,4 +267,4 @@ def ensure_infra_camera_graph(width=640, height=360, topic="/infra/camera/image"
             ("RGBPublish.inputs:frameSkipCount", int(frame_skip)),
         ],
     })
-    return {"graph": INFRA_CAM_GRAPH, "created": True, "topic": topic, "size": [width, height]}
+    return dict(report, created=True, topic=topic, size=[width, height])

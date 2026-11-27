@@ -39,7 +39,8 @@ import vlm_context as vc  # noqa: E402
 import vlm_overlay as vo  # noqa: E402
 
 DATASET = "/media/tupa/SAMSUNG/infra_vlm_data/datasets/infra_vlm_v2"
-CAL = os.path.join(REPO, "configs", "infra_camera_dero_measured.yaml")  # 폐루프와 같은 측정 보정값 (scenarios/common.yaml)
+# 데이터셋 v2는 2026-10-15 시점으로 만들었으므로 그 시점의 측정 보정값 (폐루프와 같은 오차)
+CAL = os.path.join(REPO, "configs", "infra_camera_dero_20261015_measured.yaml")
 FRAME_LABELS = ["t-1.5s", "t-1.0s", "t-0.5s", "t (now)"]
 
 

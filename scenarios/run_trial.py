@@ -29,6 +29,8 @@ import time
 
 import yaml
 
+import camera_view
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROS_ENV = "source /opt/ros/humble/setup.bash && source ~/ros2_ws/install/local_setup.bash && export ROS_DOMAIN_ID=42"
 
@@ -157,6 +159,8 @@ def recover_isaac(common, isaac, log, dump_dir):
     subprocess.Popen([os.path.join(REPO, common["isaac"]["launcher"]), launch_log],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      env=env, start_new_session=True)
+    # 장면이 붙기 전(시작 ~12 s)에 상태 확인 요청이 들어오면 physx 플러그인이 segfault (2026-11-07 재현) -> 먼저 기다림
+    time.sleep(40)
     for _ in range(180):
         if isaac_alive(isaac, 10):
             break
@@ -349,7 +353,7 @@ def stray_robot_tf():
     return out
 
 
-PERCEPTION_KEYS = ("perception", "perception_params", "vlm_model")
+PERCEPTION_KEYS = ("perception", "perception_params", "vlm_model", "veto", "veto_params", "yield_perception")
 
 
 def stop_vlm_server(vcfg, log):
@@ -448,8 +452,11 @@ def trial_conditions(common, sc, value, rep):
             by_id[vid][field] = float(value)
         for vid, fields in ((cond.get("apply") or {}).get(int(value)) or {}).items():  # 예: 경우별 속도 형태
             by_id[vid].update(copy.deepcopy(fields))
+        for stc in apply_cfg["actors"].get("statics", []):  # S 계열: 경우별 정지 장애물 (cases에 든 경우만 켬)
+            if "cases" in stc:
+                stc["enabled"] = int(value) in stc["cases"]
     # randomize: 시나리오 yaml의 분포에서 이번 시험 값을 뽑음 (같은 pair_seed면 같은 값)
-    #   키: green_left_s | actors.<차량>.<필드>[.<하위 필드>] | s2_vehicle.<필드>
+    #   키: green_left_s | actors.<차량>.<필드>[.<하위 필드>] | actors.statics.<id>.<필드> | s2_vehicle.<필드>
     #   값: {uniform: [a, b]} | {choice: [...]}
     randomized = {}
     # randomize_shared_across_cases: 경우(case)가 대조 조건이면 같은 반복 번호에서 경우끼리도 같은 값 (S3 가림 유무)
@@ -462,6 +469,9 @@ def trial_conditions(common, sc, value, rep):
         if parts[0] == "green_left_s":
             green_left = float(val)
             apply_cfg["green_left_s"] = green_left
+        elif parts[0] == "actors" and parts[1] == "statics":   # actors.statics.<id>.<필드> (U 계열 표지 위치, 2026-11-14)
+            node = {st["id"]: st for st in apply_cfg["actors"].get("statics", [])}[parts[2]]
+            node[parts[-1]] = val
         elif parts[0] == "actors":
             node = {v["id"]: v for v in apply_cfg["actors"]["vehicles"]}[parts[1]]
             for p in parts[2:-1]:
@@ -485,7 +495,7 @@ def trial_conditions(common, sc, value, rep):
         if apply_cfg.get("actors"):
             apply_cfg["actors"].update(trigger="episode", episode_preroll_s=apply_cfg["episode_preroll_s"])
     if sc.get("infra_camera"):
-        apply_cfg["infra_camera"] = sc["infra_camera"]
+        apply_cfg["infra_camera"] = dict(sc["infra_camera"])
     exp_cfg = sc.get("expected", {})
     if "go_if_green_left_ge_s" in exp_cfg:
         expected = "GO" if green_left >= exp_cfg["go_if_green_left_ge_s"] else "WAIT"
@@ -514,6 +524,11 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
     if os.path.exists(out):  # 같은 시험을 다시 돌리면 이전 로그(READY, DONE)를 읽고 바로 끝나므로 옮겨 둠
         os.rename(out, f"{out}.prev-{datetime.datetime.now():%H%M%S}")
     os.makedirs(os.path.join(out, "logs"))
+    # 교차로 카메라 시점 (scenarios/camera_view.py): 시점 파일 하나로 Isaac 카메라 자세와 인식용 측정 보정값을 맞춤
+    calib_path, cam_pose, cam_info = camera_view.resolve(common, REPO, out)
+    if apply_cfg.get("infra_camera") and cam_pose:
+        apply_cfg["infra_camera"]["camera_pose"] = cam_pose
+        apply_cfg["infra_camera"]["width"], apply_cfg["infra_camera"]["height"] = cam_info["image_size"]
 
     with open(os.path.join(out, "config.yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump({"trial_id": trial_id, "pair_seed": pair_seed, "randomized": randomized,
@@ -531,7 +546,8 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
     result = {"trial_id": trial_id, "pair_seed": pair_seed, "randomized": randomized,
               "scenario": sc["scenario"], "method": method, cond["name"]: value,
               "green_left_s": green_left,
-              "expected_decision": expected, "jitter": jitter, "started": datetime.datetime.now().isoformat()}
+              "expected_decision": expected, "jitter": jitter, "started": datetime.datetime.now().isoformat(),
+              **cam_info}
     procs = []
     # 기록기·녹화기도 LOG_DIR을 갖게 해서 나중에 한꺼번에 찾을 수 있게 함
     os.environ["LOG_DIR"] = os.path.join(out, "logs")
@@ -582,28 +598,38 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
                    INTERSECTION_MAP=os.path.join(REPO, common["intersection_map"]))
         if mcfg.get("perception"):  # 인프라 인식 노드 (M2+ 검출기, M4/M6 VLM)
             env["PERCEPTION"] = mcfg["perception"]
-            env["CALIBRATION"] = os.path.join(REPO, common["infra_camera"]["calibration"])
-            result["calibration"] = common["infra_camera"]["calibration"]
+            env["CALIBRATION"] = calib_path
             pparams = dict(mcfg.get("perception_params") or {})
             dcfg = common.get("det_server") or {}
-            if mcfg["perception"] == "det" and dcfg.get("host"):  # 원격 검출 서버 (scenarios/det_server.py)
+            if mcfg["perception"] in ("det", "robot_det") and dcfg.get("host"):  # 원격 검출 서버 (scenarios/det_server.py)
                 pparams.setdefault("server_url", f"http://{dcfg['host']}:{dcfg.get('port', 8090)}/detect")
             env["PERCEPTION_ARGS"] = " ".join(f"-p {k}:={cm_param(v)}" for k, v in pparams.items())
             if mcfg["perception"] == "det" and common.get("vlm_server", {}).get("host", "127.0.0.1") \
                     in ("127.0.0.1", "localhost"):  # 8 GB GPU에 Isaac + 검출기 + VLM 서버가 같이 안 들어감
                 stop_vlm_server(common.get("vlm_server", {}), log)
-            if mcfg["perception"].startswith("vlm"):
+            if mcfg["perception"].startswith("vlm") or mcfg.get("veto"):
                 vcfg = common.get("vlm_server", {})
                 model = mcfg.get("vlm_model", vcfg.get("model", "qwen3vl2b"))
                 result["vlm_server"] = ensure_vlm_server(vcfg, model, log)
                 env["VLM_MODEL"] = model
                 env["VLM_URL"] = f"http://{vcfg.get('host', '127.0.0.1')}:{vcfg.get('port', 8080)}/v1/chat/completions"
-        # 횡단 중 양보용 공통 검출 노드 (모든 방법 같은 입력, common.yaml yield_perception)
-        ymode = (common.get("yield_perception") or {}).get("mode", "none")
+            if mcfg.get("veto"):  # H: 검출기 주 판단 + VLM 인식기 거부권
+                env["VETO_PERCEPTION"] = mcfg["veto"]
+                env["VETO_ARGS"] = " ".join(f"-p {k}:={cm_param(v)}" for k, v in (mcfg.get("veto_params") or {}).items())
+        # 횡단 중 양보용 검출 노드 (common.yaml yield_perception.mode, 방법 설정 yield_perception이 있으면 그 값).
+        #   det   인프라 검출 노드를 따로 띄워 /infra/det/hazard (2026-11-06, 모든 방법 같은 입력)
+        #   robot 로봇 시점 검출(perception: robot_det)의 /robot/det/hazard를 양보에도 씀 (2026-11-11 순수 로봇 M1:
+        #         진입 판단·재검사·양보 모두 로봇 카메라. 인프라 정보는 쓰지 않음)
+        #   none  Nav2 LiDAR만
+        ymode = mcfg.get("yield_perception") or (common.get("yield_perception") or {}).get("mode", "none")
         result["yield_perception"] = ymode
-        if ymode == "det":
+        if ymode == "robot":
+            if mcfg.get("perception") != "robot_det":
+                raise RuntimeError(f"yield_perception robot은 perception robot_det와 같이 써야 함 ({method})")
+            cm_args += ["-p", "yield_source:=det", "-p", "yield_topic:=/robot/det/hazard"]
+        elif ymode == "det":
             env["YIELD_PERCEPTION"] = "det"
-            env.setdefault("CALIBRATION", os.path.join(REPO, common["infra_camera"]["calibration"]))
+            env.setdefault("CALIBRATION", calib_path)
             dcfg = common.get("det_server") or {}
             if dcfg.get("host"):
                 env["YIELD_PERCEPTION_ARGS"] = f"-p server_url:=http://{dcfg['host']}:{dcfg.get('port', 8090)}/detect"
@@ -750,6 +776,14 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             if os.path.exists(mlog) else None
         mx = re.search(r"이탈 (-?[0-9.]+)", open(mlog, encoding="utf-8", errors="replace").read()) \
             if os.path.exists(mlog) else None
+        ev = os.path.join(out, "logs", "events.jsonl")
+        if os.path.exists(ev):
+            with open(ev, encoding="utf-8") as f:
+                kinds = {}
+                for line in f:
+                    k = line.split('"type": "', 1)[-1].split('"', 1)[0] if '"type": "' in line else "?"
+                    kinds[k] = kinds.get(k, 0) + 1
+            result["events_log"] = {"path": "logs/events.jsonl", "counts": kinds}
         result.update(summarize_timeseries(os.path.join(out, "timeseries.csv"), float(m.group(1)) if m else None,
                                            clear_x=float(mx.group(1)) if mx else None,
                                            nominal_speed_mps=float(mcfg.get("nominal_speed_mps", 0.70)),

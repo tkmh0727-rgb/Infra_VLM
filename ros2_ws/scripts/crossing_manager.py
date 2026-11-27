@@ -25,8 +25,9 @@
     위험 정보의 근거 영상 시각(image_stamp_s, 없으면 메시지 수신 번호), 위험 정보를 안 쓰는 N은 SPaT 메시지 수신 번호.
     같은 프레임은 두 번 세지 않는다. M6 위험 정보는 인식 노드가 이미 서로 다른 영상 CLEAR 2회를 묶어 내므로
     (confirmed_frames) 그 한 메시지로 충족. 진입 전 취소 후에는 처음부터 다시 센다.
-  신선도: 위험 정보가 hazard_timeout_s(1 s) 넘게 끊기거나 근거 영상이 hazard_max_image_age_s(3 s)보다 오래되면 위험.
-    M4 GO는 근거 영상이 vlm_max_age_s(3 s) 이내일 때만 유효.
+  신선도: 위험 정보가 hazard_timeout_s(1 s) 넘게 끊기거나 근거 영상이 hazard_max_image_age_s(4 s, 11-09까지 3 s)보다 오래되면 위험.
+    허가에 쓰인 각 영상의 나이는 허가가 난 시점 기준 (검출기는 틱마다 여기서, VLM 인식기는 응답 시점에 max_image_age_s로).
+    M4 GO는 근거 영상이 vlm_max_age_s(4 s) 이내일 때만 유효.
   재검증: 출발부터 진입 확정선(commit_x)까지 P(SPaT 끊김·점멸·남은 시간), 로봇 위치, 인식 신선도를 매 주기 다시
     검사하고 하나라도 깨지면 취소 후 대기 (abort_reason).
 
@@ -135,7 +136,7 @@ class CrossingManager(Node):
         self.declare_parameter("crosswalk_x", [3.63, 9.83])     # map x 범위 (체류 시간 계산용)
         self.declare_parameter("robot_extent", [0.65, 0.68])    # base 기준 앞, 뒤 길이
         self.declare_parameter("vlm_topic", "/infra/vlm/decision")
-        self.declare_parameter("vlm_max_age_s", 3.0)         # VLM 입력 영상이 이보다 오래됐으면 무시 (ROS 시계)
+        self.declare_parameter("vlm_max_age_s", 4.0)         # VLM 입력 영상이 이보다 오래됐으면 무시 (ROS 시계)
         self.declare_parameter("shield_enabled", True)
         # Shield의 필요 시간 계산 (VLM context와 같은 값). 9.8 m / 14.1 s (가감속 포함, 최고 0.8 m/s).
         # 2026-10-29 이력: 0.38 (가속 0.3) -> 0.53 (최고 0.6) -> 0.70
@@ -143,8 +144,16 @@ class CrossingManager(Node):
         self.declare_parameter("hazard_source", "none")      # none | gt | det | vlm
         self.declare_parameter("hazard_topic", "/infra/gt/hazard")
         self.declare_parameter("hazard_timeout_s", 1.0)
-        self.declare_parameter("hazard_max_image_age_s", 3.0)   # 실행 계약 신선도 (영상 시각 기준, ROS 시계)
+        self.declare_parameter("hazard_max_image_age_s", 4.0)   # 실행 계약 신선도 (영상 시각 기준, ROS 시계). 2026-11-09 3 -> 4 s:
+        # M3 지시문 v5는 차량이 보이면 응답 약 1.8 s라 응답 2회가 3 s를 넘겨 출발 못 함. 검출기(5 Hz)는 두 값의 결과가 같음
+        self.declare_parameter("yield_max_image_age_s", 4.0)
+        # H (검출기 + VLM 거부권, 2026-11-07): veto_topic의 VLM 인식기 보고가 신선하고 HAZARD면 진입하지 않음 (WAIT만 추가).
+        # 보고가 없거나 오래됐거나 CLEAR/UNKNOWN이면 주 위험 정보(hazard_source)만으로 판단 -> VLM은 GO를 만들지 못함
+        self.declare_parameter("veto_topic", "")
+        self.declare_parameter("veto_max_image_age_s", 4.0)    # 횡단 중 양보 정보 신선도 (진입 판단 기준과 따로)
+        self.declare_parameter("veto_required", False)   # M5 v2: 신선한 거부권 보고가 있어야 GO 허용 (없으면 WAIT, 2026-11-15)
         self.declare_parameter("vlm_go_confirm", 2)   # VLM 최종 GO가 서로 다른 영상에서 이만큼 연속이어야 출발 (실행 계약)
+        self.declare_parameter("abort_recheck", True)  # E2 제거 실험: False면 출발 후 확정선 전 재검사 없이 카메라 RED만 취소
         self.declare_parameter("permit_confirm", 2)   # fusion·spat_only: 서로 다른 프레임 허가 연속 횟수 (실행 계약)
         self.declare_parameter("block_flashing", True)   # 점멸 녹색이면 P 거짓 (실행 계약)
         self.declare_parameter("yield_source", "det")        # det | hazard | none (횡단 중 양보 입력, 모든 방법 공통)
@@ -182,7 +191,20 @@ class CrossingManager(Node):
             self.create_subscription(String, self.get_parameter("hazard_topic").value, self.on_hazard, 10)
         if self.get_parameter("yield_source").value == "det":
             self.create_subscription(String, self.get_parameter("yield_topic").value, self.on_yield_info, 10)
+        self.veto = None              # H: VLM 거부권 보고 (msg dict, 수신 시각)
+        if self.get_parameter("veto_topic").value:
+            self.create_subscription(String, self.get_parameter("veto_topic").value, self.on_veto, 10)
         self.pub_status = self.create_publisher(String, "/crossing_manager/status", 10)
+        # 판단 사건 기록 (2026-11-09): LOG_DIR/events.jsonl에 contract(시작 시 파라미터 전부), decision_tick(매 판단 틱의
+        # 계약 요소별 상태), event(상태 전이). 평가 지표를 나중에 바꿔도 Isaac 재실행 없이 다시 계산하기 위한 원본.
+        # trial_recorder도 같은 파일에 gt_tick을 쓴다 (줄 단위 append라 섞여도 됨)
+        self.events = None
+        log_dir = os.environ.get("LOG_DIR")
+        if log_dir and os.path.isdir(log_dir):
+            self.events = open(os.path.join(log_dir, "events.jsonl"), "a", buffering=1)
+            self.log_event({"type": "contract", "node": "crossing_manager",
+                            "params": {k: p.value for k, p in self.get_parameters_by_prefix("").items()}})
+        self.tick_go = None
         self.pub_cmd = self.create_publisher(Twist, "/cmd_vel", 10)
         self.create_timer(0.2, self.tick)
         self.create_timer(0.05, self.clearing_tick)
@@ -236,8 +258,47 @@ class CrossingManager(Node):
     def now_s(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
+    def log_event(self, d):
+        if self.events is None:
+            return
+        try:
+            self.events.write(json.dumps({"t": round(self.now_s(), 3), **d}, ensure_ascii=False) + "\n")
+        except (TypeError, ValueError) as e:   # 기록 실패가 판단을 막지 않게
+            self.get_logger().warn(f"events.jsonl 기록 실패: {e}", throttle_duration_sec=10.0)
+
+    def log_decision_tick(self, x, reason):
+        """매 판단 틱의 계약 요소별 상태. 순수 조회만 쓴다 (confirmed_go는 허가 목록을 바꾸므로 다시 부르지 않음)."""
+        if self.events is None:
+            return
+        p_ok, p_why = self.signal_permission(x) if self.get_parameter("decision_mode").value \
+            not in ("vision_only", "vision_naive") else (None, None)
+        h = self.hazard_now()
+        raw = self.hazard[0] if self.hazard is not None else None
+        img = raw.get("image_stamp_s") if raw else None
+        veto = self.veto[0] if self.veto is not None else None
+        rec = {"type": "decision_tick", "state": self.state, "x": None if x is None else round(x, 3),
+               "cam": self.cam, "cam_green_held_s": self.cam_green_held(),
+               "P": p_ok, "P_reason": p_why, "tau_s": None if x is None else round(self.required_time(x), 2),
+               "spat": self.spat_now(),
+               "hazard_source": self.get_parameter("hazard_source").value,
+               "hazard_fresh": h is not None, "hazard_conflict": None if h is None else bool(h.get("crosswalk_conflict")),
+               "hazard_image_age_s": None if img is None else round(self.now_s() - img, 3),
+               "hazard_image_stamps": raw.get("image_stamps") if raw else None,
+               "hazard_reason": self.crosswalk_hazard_reason(),
+               "permits": len(self.permits), "confirmed_frames": None if h is None else h.get("confirmed_frames"),
+               "veto_hazard": veto.get("vlm_hazard") if veto else None,
+               "veto_image_age_s": None if not veto or veto.get("image_stamp_s") is None
+               else round(self.now_s() - veto["image_stamp_s"], 3),
+               "go": self.tick_go, "reason": reason}
+        if self.get_parameter("decision_mode").value == "vlm" and self.vlm is not None:
+            rec["vlm"] = {k: self.vlm.get(k) for k in ("final", "seq", "image_stamp_s", "received_s")}
+            rec["vlm_go_streak"] = self.vlm_go_streak
+        self.log_event(rec)
+
     def set_state(self, state, why):
         self.get_logger().info(f"{self.state} -> {state}: {why}")
+        self.log_event({"type": "event", "from": self.state, "to": state, "why": why,
+                        "x": None if self.last_valid_x is None else round(self.last_valid_x, 3)})
         self.state = state
 
     def robot_pose(self):
@@ -375,6 +436,25 @@ class CrossingManager(Node):
         self.hazard = (json.loads(msg.data), self.now_s())
         self.hazard_seq += 1
 
+    def on_veto(self, msg):
+        self.veto = (json.loads(msg.data), self.now_s())
+
+    def veto_reason(self):
+        """H: 신선한 VLM HAZARD 보고면 사유, 아니면 None.
+        veto_required (M5 v2, 2026-11-15): 거부권 보고가 아직 없거나 오래됐으면 허용하지 않음(닫힘 기본). U 본실험에서 첫 상태 보고가
+        오기 전에 GO가 나가 진입선 앞에서 멈춘 경우(UU1_closed M5 rep5)를 막는다. 기본 False라 M4·U v1 결과와 같은 규칙 유지."""
+        required = self.get_parameter("veto_required").value
+        max_age = self.get_parameter("veto_max_image_age_s").value
+        if self.veto is None:
+            return "장면 상태 채널 보고 없음" if required else None
+        v, _ = self.veto
+        img = v.get("image_stamp_s")
+        if img is None or self.now_s() - img > max_age:
+            return f"장면 상태 채널 오래됨 ({'없음' if img is None else f'{self.now_s() - img:.1f}s'})" if required else None
+        if v.get("vlm_hazard") != "HAZARD":
+            return None
+        return f"VLM 거부권: {str(v.get('reason'))[:80]}"
+
     def on_yield_info(self, msg):
         self.yield_info = (json.loads(msg.data), self.now_s())
 
@@ -389,7 +469,7 @@ class CrossingManager(Node):
         if self.now_s() - stamp > self.get_parameter("hazard_timeout_s").value:
             return None
         img = h.get("image_stamp_s")
-        if img is not None and self.now_s() - img > self.get_parameter("hazard_max_image_age_s").value:
+        if img is not None and self.now_s() - img > self.get_parameter("yield_max_image_age_s").value:
             return None
         return h
 
@@ -400,6 +480,10 @@ class CrossingManager(Node):
         h, stamp = self.hazard
         if self.now_s() - stamp > self.get_parameter("hazard_timeout_s").value:
             return None
+        # 신선도는 최신 근거 영상 기준. 실행 계약 "서로 다른 영상 2회, 각 3 s 이내"의 '각'은 허가가 난 시점의 나이다:
+        # 검출기(M1/M2)는 틱마다 여기서, VLM 인식기(M3)는 묶인 두 응답 각각을 응답 시점에 max_image_age_s로 본다
+        # (image_ages_at_response). 2026-11-09에 묶인 영상 중 오래된 쪽을 지금 시각으로 재봤더니 응답 간격이 더해져
+        # M3가 구조적으로 출발 못 했음 (25/25 대기) -> 되돌림
         img = h.get("image_stamp_s")
         if img is not None and self.now_s() - img > self.get_parameter("hazard_max_image_age_s").value:
             return None
@@ -416,9 +500,13 @@ class CrossingManager(Node):
             age = f", 영상 나이 {self.now_s() - img:.1f}s" if img is not None else ""
             return f"위험 정보 끊김/오래됨{age}"
         if not h.get("crosswalk_conflict"):
-            return None
+            return self.veto_reason()
         if h.get("reason"):
             return h["reason"]
+        if h.get("semantic_closed"):   # 정답 위험 정보: 폐쇄 표지 (U 계열, 2026-11-14)
+            return "정답: 횡단보도 폐쇄 표지"
+        if h.get("path_blocked"):   # 정답 위험 정보의 정지 장애물 막힘 (S 계열)
+            return f"통로 막힘 (최대 틈 {h.get('max_gap_m')} m)"
         vs = h.get("vehicles") or []
         # 여러 대(S3/S4)면 위험 표시된 차량, 없으면 첫 차량 (S2 메시지는 conflict 필드 없음)
         v = next((c for c in vs if c.get("conflict")), vs[0] if vs else {})
@@ -550,6 +638,8 @@ class CrossingManager(Node):
         mode = self.get_parameter("decision_mode").value
         if self.cam == "RED":
             return f"진입 전(x={x:.2f}) 카메라 RED"
+        if not self.get_parameter("abort_recheck").value:
+            return None
         hz = self.crosswalk_hazard_reason()
         if hz is not None:
             return f"진입 전(x={x:.2f}) {hz}"
@@ -611,9 +701,13 @@ class CrossingManager(Node):
             if not missing:
                 self.ready_logged = True
                 self.get_logger().info("READY: Nav2, 위치, 판단 입력 수신")
+            else:
+                self.get_logger().info(f"준비 대기: {', '.join(missing)}", throttle_duration_sec=10.0)
         reason = ""
+        self.tick_go = None
         if self.state in ("WAIT", "APPROACH", "HOLD"):
             go, reason = self.confirmed_go()
+            self.tick_go = bool(go)
             if go:
                 self.send_goal("goal", "CROSSING", f"GO ({reason})")
             elif self.state == "WAIT" and self.get_parameter("start_mode").value == "goal_first":
@@ -658,6 +752,8 @@ class CrossingManager(Node):
             self.last_reason = reason
         x_s = f"{x:.2f}" if x is not None else "?"
         self.pub_status.publish(String(data=f"{self.state} cam={self.cam} x={x_s} {reason}".strip()))
+        if self.ready_logged and self.state not in ("DONE",):
+            self.log_decision_tick(x, reason)
 
     def not_ready(self, x):
         """판단에 필요한 입력 중 아직 없는 것 (공통 시계 시작 전 모든 방법이 같은 준비 상태가 되도록)."""

@@ -126,3 +126,18 @@ def grid(images, labels=None):
             cv2.putText(tile, labels[i], (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
         canvas[r * h:(r + 1) * h, c * w:(c + 1) * w] = tile
     return canvas
+
+
+def draw_tracks(img, vehicles, labels, color=(255, 0, 255)):
+    """검출기 트랙 상자(MAGENTA)와 라벨(V1…)을 그린다 (M4 기하 보조 VLM 입력). vehicles: infra_detector_node 위험 메시지의
+    vehicles 항목(box 있는 것만), labels: {트랙 id: 라벨}. 제자리에서 그리고 같은 영상을 돌려준다."""
+    for v in vehicles:
+        box, lab = v.get("box"), labels.get(v.get("id"))
+        if box is None or lab is None:
+            continue
+        x0, y0, x1, y1 = [int(round(c)) for c in box]
+        cv2.rectangle(img, (x0, y0), (x1, y1), color, 2)
+        u, w = max(2, x0), max(14, y0 - 6)
+        cv2.putText(img, lab, (u, w), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(img, lab, (u, w), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 1, cv2.LINE_AA)
+    return img

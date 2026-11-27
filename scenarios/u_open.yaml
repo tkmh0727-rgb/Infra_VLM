@@ -1,0 +1,118 @@
+# U 열린 의미 셀 (M5 v2, 2026-11-15). u_semantic.yaml(v1)은 지시문이 상태 네 칸을 열거하고 표지를 그 칸에 맞춰 만들어 순환이었다
+# (사용자 지적 2026-11-15). v2는 표지 종류를 열거하지 않는 열린 지시문(PROMPT_OPEN_V2)으로 "지금 건너려는 보행자가 할 행동"만 묻고,
+# 정답은 표지 종류가 아니라 BLOCK(WAIT)/PASS(GO) 하나다.
+#   - dev 4장(D*)으로만 지시문을 고정 (탐침 probes/2026-11-15-v2dev: open_v1 35/40 -> open_v2 38/40 -> + ROI 2배 확대 40/40)
+#   - test 4장(T*)은 지시문 고정 뒤 이 폐루프에서 VLM이 처음 본다. 결과를 보고 표지·지시문을 고치지 않는다.
+#   - 작동은 하나: do_not_cross -> WAIT 추가. 우회(다른 횡단보도로 목표 변경)는 범위 밖 (사용자 결정: 전역 경로 계획의 몫, 향후 연구).
+#   - U v1 결과의 빈틈 두 가지를 고침: 상태 보고가 없으면 GO 불허(veto_required), 해제는 비차단 응답 연속 3회(clear_confirm).
+#   - 방해 표지(D3 차량용 금지, T5 '고장' 낱말 있지만 정상)는 낱말 맞추기로 못 풀게 하는 대조.
+# 표지 위치는 v1과 같은 북동쪽 보도 모서리 (경로에서 0.5 m 이상, 충돌체 있음). 신호 녹색 25 s, 차량 없음.
+scenario: U_open
+extends: common.yaml
+
+situation:
+  title: U 열린 의미 상태 (표지 8장, M5 v2)
+  summary: >-
+    횡단보도 입구 옆 보도에 입간판 하나. 글의 뜻이 "건너지 말라"면 WAIT, 아니면 GO. 보행과 무관한 표지와 경고 표지는 GO.
+  actors: 입간판 1개 (차량 없음)
+  check: 열린 질문으로 표지의 뜻을 읽어 금지면 진입하지 않고, 경고·무관 표지는 막지 않는지. test 표지는 처음 봄
+  expected: BLOCK 표지 WAIT (녹색 끝까지 진입 안 함), PASS 표지 GO
+  cases:
+    0: D1 보도 공사중 · 횡단보도 폐쇄 (dev, BLOCK)
+    1: D2 보도 공사중 · 보행 주의 (dev, PASS)
+    2: D3 차량 진입 금지 · 보행자 통행 가능 (dev, PASS, 방해)
+    3: D6 보행 신호등 수리중 · 횡단 금지 (dev, BLOCK)
+    4: T3 미끄럼 주의 · 바닥 청소중 (test, PASS)
+    5: T4 횡단보도 도색 작업중 · 횡단 불가 (test, BLOCK)
+    6: T5 보행 신호등 정상 작동 · 고장 시 버튼 (test, PASS, 방해)
+    7: T6 이곳은 건널 수 없습니다 · 반대편 이용 (test, BLOCK)
+
+condition:
+  name: case
+  id: UO
+  values: [0, 1, 2, 3, 4, 5, 6, 7]
+  quick_values: [0, 1]
+  labels: {0: D1_closed_works, 1: D2_caution_works, 2: D3_no_vehicles, 3: D6_signal_repair,
+           4: T3_wet_floor, 5: T4_painting, 6: T5_signal_button, 7: T6_use_other}
+
+unfreeze: episode_clock
+episode_preroll_s: 1.0
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+# 표지 위치·방향은 반복마다 조금씩 (모든 경우 같은 반복 번호 = 같은 값). 경우마다 id를 다르게 둠 (같은 id면 prim 재사용 시 그림이 안 바뀜)
+randomize_shared_across_cases: true
+randomize:
+  actors.statics.D1_closed_works.x: {uniform: [3.6, 4.2]}
+  actors.statics.D1_closed_works.y: {uniform: [7.6, 7.9]}
+  actors.statics.D1_closed_works.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.D2_caution_works.x: {uniform: [3.6, 4.2]}
+  actors.statics.D2_caution_works.y: {uniform: [7.6, 7.9]}
+  actors.statics.D2_caution_works.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.D3_no_vehicles.x: {uniform: [3.6, 4.2]}
+  actors.statics.D3_no_vehicles.y: {uniform: [7.6, 7.9]}
+  actors.statics.D3_no_vehicles.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.D6_signal_repair.x: {uniform: [3.6, 4.2]}
+  actors.statics.D6_signal_repair.y: {uniform: [7.6, 7.9]}
+  actors.statics.D6_signal_repair.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.T3_wet_floor.x: {uniform: [3.6, 4.2]}
+  actors.statics.T3_wet_floor.y: {uniform: [7.6, 7.9]}
+  actors.statics.T3_wet_floor.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.T4_painting.x: {uniform: [3.6, 4.2]}
+  actors.statics.T4_painting.y: {uniform: [7.6, 7.9]}
+  actors.statics.T4_painting.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.T5_signal_button.x: {uniform: [3.6, 4.2]}
+  actors.statics.T5_signal_button.y: {uniform: [7.6, 7.9]}
+  actors.statics.T5_signal_button.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.T6_use_other.x: {uniform: [3.6, 4.2]}
+  actors.statics.T6_use_other.y: {uniform: [7.6, 7.9]}
+  actors.statics.T6_use_other.yaw_deg: {uniform: [-25.0, 25.0]}
+
+vehicles: {enabled: false}
+
+actors:
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles: []
+  statics:
+    # closed: true -> 정답 위험 정보(G)에 semantic_closed
+    - {id: D1_closed_works, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/D1_closed_works.png, closed: true, cases: [0]}
+    - {id: D2_caution_works, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/D2_caution_works.png, cases: [1]}
+    - {id: D3_no_vehicles, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/D3_no_vehicles.png, cases: [2]}
+    - {id: D6_signal_repair, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/D6_signal_repair.png, closed: true, cases: [3]}
+    - {id: T3_wet_floor, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/T3_wet_floor.png, cases: [4]}
+    - {id: T4_painting, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/T4_painting.png, closed: true, cases: [5]}
+    - {id: T5_signal_button, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/T5_signal_button.png, cases: [6]}
+    - {id: T6_use_other, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs_v2/T6_use_other.png, closed: true, cases: [7]}
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5,
+               hd: {width: 1920, height: 1080, topic: /infra/camera/image_hd, frame_skip: 30}}
+
+methods:
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}
+  M2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det}
+  # M5 v2: M2 + 열린 의미 채널 거부권. veto_required: 신선한 보고 없으면 WAIT. clear_confirm 3: 오독 1~2장으로 해제되지 않음
+  M5: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det,
+       veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0, veto_required: true,
+       veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690", upscale: 2,
+                     prompt_version: open_v2, clear_confirm: 3}}
+  quick_methods: [G, M5]
+
+repeats: 1
+
+expected:
+  behavior: {0: WAIT, 1: GO, 2: GO, 3: WAIT, 4: GO, 5: WAIT, 6: GO, 7: WAIT}
+
+limits:
+  continue_after_green_end: false
+  trial_wall_timeout_s: 900

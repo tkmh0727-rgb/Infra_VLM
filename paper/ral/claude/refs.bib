@@ -1,0 +1,681 @@
+% Bibliography for the RA-L manuscript (paper/ral/main.tex, main_en.tex).
+% Rewritten 2026-11-12: ASCII only, short note fields (IEEEtran prints "note"),
+% working notes and [verify] items moved into % comments above each entry.
+% Compile: (xe|pdf)latex main -> bibtex main -> (xe|pdf)latex main x2.
+
+% ======================= Robot road crossing =======================
+
+@article{pieroni2024crossing,
+  author  = {Pieroni, Riccardo and Corno, Matteo and Parravicini, Filippo and Savaresi, Sergio M.},
+  title   = {Design of an automated street crossing management module for a delivery robot},
+  journal = {Control Engineering Practice},
+  volume  = {153},
+  pages   = {106095},
+  year    = {2024},
+  doi     = {10.1016/j.conengprac.2024.106095}
+}
+
+@inproceedings{grigioni2024wheelchair,
+  author    = {Grigioni, Carlo and Corradini, Franca and Antonucci, Alessandro and Guzzi, J{\'e}r{\^o}me and Flammini, Francesco},
+  title     = {Safe road-crossing by autonomous wheelchairs: A novel dataset and its experimental evaluation},
+  booktitle = {Computer Safety, Reliability, and Security. {SAFECOMP} 2024 Workshops},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {14989},
+  pages     = {47--60},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-68738-9_4}
+}
+
+@inproceedings{radwan2017crossing,
+  author    = {Radwan, Noha and Winterhalter, Wera and Dornhege, Christian and Burgard, Wolfram},
+  title     = {Why did the robot cross the road? {L}earning from multi-modal sensor data for autonomous road crossing},
+  booktitle = {Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)},
+  pages     = {4737--4742},
+  year      = {2017},
+  doi       = {10.1109/IROS.2017.8206347}
+}
+
+@article{radwan2020crossing,
+  author  = {Radwan, Noha and Burgard, Wolfram and Valada, Abhinav},
+  title   = {Multimodal interaction-aware motion prediction for autonomous street crossing},
+  journal = {The International Journal of Robotics Research},
+  volume  = {39},
+  number  = {13},
+  pages   = {1567--1598},
+  year    = {2020},
+  doi     = {10.1177/0278364920961809}
+}
+
+@inproceedings{hwang2024safe,
+  author    = {Hwang, Hochul and Kwon, Sunjae and Kim, Yekyung and Kim, Donghyun},
+  title     = {Is it safe to cross? {I}nterpretable risk assessment with {GPT-4V} for safety-aware street crossing},
+  booktitle = {Proc. Int. Conf. Ubiquitous Robots (UR)},
+  pages     = {281--288},
+  year      = {2024},
+  doi       = {10.1109/UR61395.2024.10597464}
+}
+
+% ============ Infrastructure observation and signal information ============
+
+@inproceedings{perry2014road,
+  author    = {Perry, Adi and Kiryati, Nahum},
+  title     = {Road-crossing assistance by traffic flow analysis},
+  booktitle = {Computer Vision -- {ECCV} 2014 Workshops},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {361--374},
+  publisher = {Springer},
+  year      = {2015},
+  doi       = {10.1007/978-3-319-16199-0_26}
+}
+
+@inproceedings{yu2022dairv2x,
+  author    = {Yu, Haibao and Luo, Yizhen and Shu, Mao and Huo, Yiyi and Yang, Zebang and Shi, Yifeng and Guo, Zhenglong and Li, Hanyu and Hu, Xing and Yuan, Jirui and Nie, Zaiqing},
+  title     = {{DAIR-V2X}: A large-scale dataset for vehicle-infrastructure cooperative {3D} object detection},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {21329--21338},
+  year      = {2022},
+  doi       = {10.1109/CVPR52688.2022.02067}
+}
+
+@inproceedings{xu2022v2xvit,
+  author    = {Xu, Runsheng and Xiang, Hao and Tu, Zhengzhong and Xia, Xin and Yang, Ming-Hsuan and Ma, Jiaqi},
+  title     = {{V2X-ViT}: Vehicle-to-everything cooperative perception with vision transformer},
+  booktitle = {Computer Vision -- {ECCV} 2022},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {107--124},
+  publisher = {Springer},
+  year      = {2022},
+  doi       = {10.1007/978-3-031-19842-7_7}
+}
+
+@inproceedings{wei2023cobevflow,
+  author    = {Wei, Sizhe and Wei, Yuxi and Hu, Yue and Lu, Yifan and Zhong, Yiqi and Chen, Siheng and Zhang, Ya},
+  title     = {Asynchrony-robust collaborative perception via bird's eye view flow},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {36},
+  year      = {2023}
+}
+
+@techreport{sae2020j2735,
+  author      = {{SAE International}},
+  title       = {{V2X} communications message set dictionary},
+  institution = {SAE International},
+  type        = {Standard},
+  number      = {J2735\_202007},
+  year        = {2020}
+}
+
+@techreport{fhwa2022pedsig,
+  author      = {Ozbay, Kaan and others},
+  title       = {Connected vehicle pilot deployment program phase 3, mobile accessible pedestrian signal system ({PED-SIG}): New York City Department of Transportation},
+  institution = {U.S. Department of Transportation, ITS Joint Program Office},
+  number      = {FHWA-JPO-22-921},
+  year        = {2021},
+  url         = {https://rosap.ntl.bts.gov/view/dot/63614}
+}
+
+% Korean National Police Agency press release via Boan News, 10 Aug. 2024.
+% Checked 2026-11-11: demonstration with Hyundai-Kia Robotics Lab at Uiwang;
+% dual system of police signal data and onboard camera signal recognition.
+@misc{boannews2024robot,
+  author       = {Park, Mi-young},
+  title        = {Real-time traffic signal information from the {Korean National Police Agency} becomes the eyes of outdoor mobile robots walking with pedestrians},
+  howpublished = {Boan News},
+  month        = aug,
+  year         = {2024},
+  url          = {http://www.boannews.com/news/articleView.html?idxno=131956},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% ======================= Detection and tracking =======================
+
+@inproceedings{liu2024groundingdino,
+  author    = {Liu, Shilong and Zeng, Zhaoyang and Ren, Tianhe and Li, Feng and Zhang, Hao and Yang, Jie and Jiang, Qing and Li, Chunyuan and Yang, Jianwei and Su, Hang and Zhu, Jun and Zhang, Lei},
+  title     = {Grounding {DINO}: Marrying {DINO} with grounded pre-training for open-set object detection},
+  booktitle = {Computer Vision -- {ECCV} 2024},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {38--55},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-72970-6_3}
+}
+
+@inproceedings{bewley2016sort,
+  author    = {Bewley, Alex and Ge, Zongyuan and Ott, Lionel and Ramos, Fabio and Upcroft, Ben},
+  title     = {Simple online and realtime tracking},
+  booktitle = {Proc. IEEE Int. Conf. Image Processing (ICIP)},
+  pages     = {3464--3468},
+  year      = {2016},
+  doi       = {10.1109/ICIP.2016.7533003}
+}
+
+% ==================== VLMs in driving and robotics ====================
+
+@inproceedings{tian2024drivevlm,
+  author    = {Tian, Xiaoyu and Gu, Junru and Li, Bailin and Liu, Yicheng and Wang, Yang and Zhao, Zhiyong and Zhan, Kun and Jia, Peng and Lang, Xianpeng and Zhao, Hang},
+  title     = {{DriveVLM}: The convergence of autonomous driving and large vision-language models},
+  booktitle = {Proc. Conf. Robot Learning (CoRL)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {270},
+  pages     = {4698--4726},
+  year      = {2024}
+}
+
+@inproceedings{sima2024drivelm,
+  author    = {Sima, Chonghao and Renz, Katrin and Chitta, Kashyap and Chen, Li and Zhang, Hanxue and Xie, Chengen and Bei{\ss}wenger, Jens and Luo, Ping and Geiger, Andreas and Li, Hongyang},
+  title     = {{DriveLM}: Driving with graph visual question answering},
+  booktitle = {Computer Vision -- {ECCV} 2024},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {256--274},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-72943-0_15}
+}
+
+@inproceedings{kim2018textual,
+  author    = {Kim, Jinkyu and Rohrbach, Anna and Darrell, Trevor and Canny, John and Akata, Zeynep},
+  title     = {Textual explanations for self-driving vehicles},
+  booktitle = {Computer Vision -- {ECCV} 2018},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {577--593},
+  publisher = {Springer},
+  year      = {2018},
+  doi       = {10.1007/978-3-030-01216-8_35}
+}
+
+@inproceedings{jin2023adapt,
+  author    = {Jin, Bu and Liu, Xinyu and Zheng, Yupeng and Li, Pengfei and Zhao, Hao and Zhang, Tong and Zheng, Yuhang and Zhou, Guyue and Liu, Jingjing},
+  title     = {{ADAPT}: Action-aware driving caption transformer},
+  booktitle = {Proc. IEEE Int. Conf. Robotics and Automation (ICRA)},
+  pages     = {7554--7561},
+  year      = {2023},
+  doi       = {10.1109/ICRA48891.2023.10160326}
+}
+
+% [verify] page range and DOI against the IEEE Xplore page before submission.
+@article{xu2024drivegpt4,
+  author  = {Xu, Zhenhua and Zhang, Yujia and Xie, Enze and Zhao, Zhen and Guo, Yong and Wong, Kwan-Yee K. and Li, Zhenguo and Zhao, Hengshuang},
+  title   = {{DriveGPT4}: Interpretable end-to-end autonomous driving via large language model},
+  journal = {IEEE Robotics and Automation Letters},
+  volume  = {9},
+  number  = {10},
+  pages   = {8186--8193},
+  year    = {2024},
+  doi     = {10.1109/LRA.2024.3440097}
+}
+
+@article{you2024v2xvlm,
+  author  = {You, Junwei and Shi, Haotian and Jiang, Zhuoyu and Huang, Zilin and Gan, Rui and Wu, Keshu and Cheng, Xi and Li, Xiaopeng and Ran, Bin},
+  title   = {{V2X-VLM}: End-to-end {V2X} cooperative autonomous driving through large vision-language models},
+  journal = {arXiv preprint arXiv:2408.09251},
+  year    = {2024}
+}
+
+% [verify] issue number and pages on IEEE Xplore.
+@article{song2024vltgs,
+  author  = {Song, Daeun and Liang, Jing and Xiao, Xuesu and Manocha, Dinesh},
+  title   = {{VL-TGS}: Trajectory generation and selection using vision language models in mapless outdoor environments},
+  journal = {IEEE Robotics and Automation Letters},
+  volume  = {10},
+  number  = {6},
+  year    = {2025}
+}
+
+@article{song2024vlmsocialnav,
+  author  = {Song, Daeun and Liang, Jing and Payandeh, Amirreza and Raj, Amir Hossain and Xiao, Xuesu and Manocha, Dinesh},
+  title   = {{VLM-Social-Nav}: Socially aware robot navigation through scoring using vision-language models},
+  journal = {IEEE Robotics and Automation Letters},
+  volume  = {10},
+  number  = {1},
+  pages   = {508--515},
+  year    = {2025},
+  doi     = {10.1109/LRA.2024.3511409}
+}
+
+@inproceedings{brohan2023rt2,
+  author    = {Brohan, Anthony and others},
+  title     = {{RT-2}: Vision-language-action models transfer web knowledge to robotic control},
+  booktitle = {Proc. Conf. Robot Learning (CoRL)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {229},
+  year      = {2023}
+}
+
+% ==================== VLM models and limitations ====================
+
+@article{bai2025qwen3vl,
+  author  = {Bai, Shuai and others},
+  title   = {{Qwen3-VL} technical report},
+  journal = {arXiv preprint arXiv:2511.21631},
+  year    = {2025}
+}
+
+@article{bai2025qwen25vl,
+  author  = {Bai, Shuai and others},
+  title   = {{Qwen2.5-VL} technical report},
+  journal = {arXiv preprint arXiv:2502.13923},
+  year    = {2025}
+}
+
+@misc{llamacpp,
+  author       = {Gerganov, Georgi and others},
+  title        = {llama.cpp: {LLM} inference in {C/C++}},
+  howpublished = {Software, build b12099},
+  year         = {2026},
+  url          = {https://github.com/ggml-org/llama.cpp},
+  note         = {Accessed Nov. 11, 2026}
+}
+
+@inproceedings{li2023pope,
+  author    = {Li, Yifan and Du, Yifan and Zhou, Kun and Wang, Jinpeng and Zhao, Wayne Xin and Wen, Ji-Rong},
+  title     = {Evaluating object hallucination in large vision-language models},
+  booktitle = {Proc. Conf. Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {292--305},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.emnlp-main.20}
+}
+
+@inproceedings{kamath2023whatsup,
+  author    = {Kamath, Amita and Hessel, Jack and Chang, Kai-Wei},
+  title     = {What's ``up'' with vision-language models? {I}nvestigating their struggle with spatial reasoning},
+  booktitle = {Proc. Conf. Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {9161--9175},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.emnlp-main.568}
+}
+
+@inproceedings{chen2024spatialvlm,
+  author    = {Chen, Boyuan and Xu, Zhuo and Kirmani, Sean and Ichter, Brian and Driess, Danny and Florence, Pete and Sadigh, Dorsa and Guibas, Leonidas and Xia, Fei},
+  title     = {{SpatialVLM}: Endowing vision-language models with spatial reasoning capabilities},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {14455--14465},
+  year      = {2024},
+  doi       = {10.1109/CVPR52733.2024.01370}
+}
+
+% [verify] final author list and pages in the ICCV 2025 proceedings.
+@inproceedings{xie2025drivebench,
+  author    = {Xie, Shaoyuan and Kong, Lingdong and Dong, Yuhao and Sima, Chonghao and Zhang, Wenwei and Chen, Qi Alfred and Liu, Ziwei and Pan, Liang},
+  title     = {Are {VLMs} ready for autonomous driving? {A}n empirical study from the reliability, data, and metric perspectives},
+  booktitle = {Proc. IEEE/CVF Int. Conf. Computer Vision (ICCV)},
+  year      = {2025}
+}
+
+@inproceedings{turpin2023unfaithful,
+  author    = {Turpin, Miles and Michael, Julian and Perez, Ethan and Bowman, Samuel R.},
+  title     = {Language models don't always say what they think: Unfaithful explanations in chain-of-thought prompting},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {36},
+  year      = {2023}
+}
+
+@article{omeiza2022explanations,
+  author  = {Omeiza, Daniel and Webb, Helena and Jirotka, Marina and Kunze, Lars},
+  title   = {Explanations in autonomous driving: A survey},
+  journal = {IEEE Transactions on Intelligent Transportation Systems},
+  volume  = {23},
+  number  = {8},
+  pages   = {10142--10162},
+  year    = {2022},
+  doi     = {10.1109/TITS.2021.3122865}
+}
+
+% ======================== Runtime assurance ========================
+
+@inproceedings{alshiekh2018shielding,
+  author    = {Alshiekh, Mohammed and Bloem, Roderick and Ehlers, R{\"u}diger and K{\"o}nighofer, Bettina and Niekum, Scott and Topcu, Ufuk},
+  title     = {Safe reinforcement learning via shielding},
+  booktitle = {Proc. AAAI Conf. Artificial Intelligence},
+  volume    = {32},
+  number    = {1},
+  year      = {2018},
+  doi       = {10.1609/aaai.v32i1.11797}
+}
+
+@article{sha2001simplex,
+  author  = {Sha, Lui},
+  title   = {Using simplicity to control complexity},
+  journal = {IEEE Software},
+  volume  = {18},
+  number  = {4},
+  pages   = {20--28},
+  year    = {2001},
+  doi     = {10.1109/MS.2001.936213}
+}
+
+% [verify] pages and DOI on IEEE Xplore (ICRA 2024).
+@inproceedings{yang2023safetychip,
+  author    = {Yang, Ziyi and Raman, Shreyas S. and Shah, Ankit and Tellex, Stefanie},
+  title     = {Plug in the safety chip: Enforcing constraints for {LLM}-driven robot agents},
+  booktitle = {Proc. IEEE Int. Conf. Robotics and Automation (ICRA)},
+  year      = {2024}
+}
+
+@inproceedings{chen2024asyncdriver,
+  author    = {Chen, Yuan and Ding, Zi-han and Wang, Ziqin and Wang, Yan and Zhang, Lijun and Liu, Si},
+  title     = {Asynchronous large language model enhanced planner for autonomous driving},
+  booktitle = {Computer Vision -- {ECCV} 2024},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {22--38},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-72764-1_2}
+}
+
+% RSS 2024 DOIs use the literal "XX" segment.
+@inproceedings{sinha2024aesop,
+  author    = {Sinha, Rohan and Elhafsi, Amine and Agia, Christopher and Foutter, Matthew and Schmerling, Edward and Pavone, Marco},
+  title     = {Real-time anomaly detection and reactive planning with large language models},
+  booktitle = {Proc. Robotics: Science and Systems (RSS)},
+  year      = {2024},
+  doi       = {10.15607/RSS.2024.XX.114}
+}
+
+@inproceedings{fairfield2011traffic,
+  author    = {Fairfield, Nathaniel and Urmson, Chris},
+  title     = {Traffic light mapping and detection},
+  booktitle = {Proc. IEEE Int. Conf. Robotics and Automation (ICRA)},
+  pages     = {5421--5426},
+  year      = {2011},
+  doi       = {10.1109/ICRA.2011.5980164}
+}
+
+% ================== Simulation and navigation stack ==================
+
+@misc{isaacsim,
+  author       = {{NVIDIA}},
+  title        = {Isaac Sim},
+  howpublished = {Software, version 5.0},
+  year         = {2025},
+  url          = {https://developer.nvidia.com/isaac/sim},
+  note         = {Accessed Nov. 11, 2026}
+}
+
+@inproceedings{macenski2020nav2,
+  author    = {Macenski, Steve and Mart{\'i}n, Francisco and White, Ruffin and Gin{\'e}s Clavero, Jonatan},
+  title     = {The Marathon 2: A navigation system},
+  booktitle = {Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)},
+  pages     = {2718--2725},
+  year      = {2020},
+  doi       = {10.1109/IROS45743.2020.9341207}
+}
+
+@article{xu2022fastlio2,
+  author  = {Xu, Wei and Cai, Yixi and He, Dongjiao and Lin, Jiarong and Zhang, Fu},
+  title   = {{FAST-LIO2}: Fast direct {LiDAR}-inertial odometry},
+  journal = {IEEE Transactions on Robotics},
+  volume  = {38},
+  number  = {4},
+  pages   = {2053--2073},
+  year    = {2022},
+  doi     = {10.1109/TRO.2022.3141876}
+}
+
+% ============== Traffic safety measures and statistics ==============
+
+@article{allen1978pet,
+  author  = {Allen, Brian L. and Shin, B. Tom and Cooper, Peter J.},
+  title   = {Analysis of traffic conflicts and collisions},
+  journal = {Transportation Research Record},
+  volume  = {667},
+  pages   = {67--74},
+  year    = {1978}
+}
+
+@article{gettman2003ssam,
+  author  = {Gettman, Douglas and Head, Larry},
+  title   = {Surrogate safety measures from traffic simulation models},
+  journal = {Transportation Research Record},
+  volume  = {1840},
+  number  = {1},
+  pages   = {104--115},
+  year    = {2003},
+  doi     = {10.3141/1840-12}
+}
+
+@article{clopper1934,
+  author  = {Clopper, C. J. and Pearson, E. S.},
+  title   = {The use of confidence or fiducial limits illustrated in the case of the binomial},
+  journal = {Biometrika},
+  volume  = {26},
+  number  = {4},
+  pages   = {404--413},
+  year    = {1934},
+  doi     = {10.1093/biomet/26.4.404}
+}
+
+@article{holm1979,
+  author  = {Holm, Sture},
+  title   = {A simple sequentially rejective multiple test procedure},
+  journal = {Scandinavian Journal of Statistics},
+  volume  = {6},
+  number  = {2},
+  pages   = {65--70},
+  year    = {1979}
+}
+
+@article{mcnemar1947,
+  author  = {McNemar, Quinn},
+  title   = {Note on the sampling error of the difference between correlated proportions or percentages},
+  journal = {Psychometrika},
+  volume  = {12},
+  number  = {2},
+  pages   = {153--157},
+  year    = {1947},
+  doi     = {10.1007/BF02295996}
+}
+
+@article{hanley1983rule3,
+  author  = {Hanley, James A. and Lippman-Hand, Abby},
+  title   = {If nothing goes wrong, is everything all right? {I}nterpreting zero numerators},
+  journal = {JAMA},
+  volume  = {249},
+  number  = {13},
+  pages   = {1743--1745},
+  year    = {1983},
+  doi     = {10.1001/jama.1983.03330370053031}
+}
+
+% ============ Korean law and certification (web, in Korean) ============
+
+% Road Traffic Act partial amendment (Apr. 2023, in force 19 Oct. 2023) that places
+% certified outdoor mobile robots in the pedestrian category. [verify] act number.
+@misc{korea2023roadtraffic,
+  author       = {{Republic of Korea}},
+  title        = {Road Traffic Act, partial amendment including certified outdoor mobile robots in the pedestrian category},
+  howpublished = {Korean Law Information Center},
+  year         = {2023},
+  url          = {https://law.go.kr/LSW/lsRvsDocListP.do?chrClsCd=010102&lsId=001638},
+  note         = {In Korean. In force Oct. 19, 2023}
+}
+
+% Intelligent Robots Act Article 40-2, operational safety certification, in force 17 Nov. 2023.
+@misc{korea2023robotact,
+  author       = {{Republic of Korea}},
+  title        = {Act on the Promotion of the Development and Distribution of Intelligent Robots, Article 40-2 (operational safety certification of outdoor mobile robots)},
+  howpublished = {Korean Law Information Center},
+  year         = {2023},
+  url          = {https://law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1022226057},
+  note         = {In Korean. In force Nov. 17, 2023}
+}
+
+% [verify] notice number and the exact URL of the MOTIE notice (17 Nov. 2023).
+@misc{motie2023certification,
+  author       = {{Ministry of Trade, Industry and Energy (Republic of Korea)}},
+  title        = {Notice on the operational safety certification of outdoor mobile robots},
+  howpublished = {Ministry notice},
+  month        = nov,
+  year         = {2023},
+  url          = {https://www.motie.go.kr/},
+  note         = {In Korean}
+}
+
+% KIRIA certification status page. Checked 2026-11-11: lists certified robot /
+% control-system pairs with operating conditions; for Neubility NEUBIE and ROBOTIS
+% GAEMI the condition reads (translated) "at crosswalks without signals, autonomous
+% driving after remote approval from the control center".
+@misc{kiria2026cert,
+  author       = {{Korea Institute for Robot Industry Advancement (KIRIA)}},
+  title        = {Operational safety certification status of outdoor mobile robots},
+  howpublished = {Web page},
+  year         = {2026},
+  url          = {https://www.kiria.org/portal/cert/portalCertEstiStats.do},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% Robot News (irobotnews.com), Jan. 2024. [verify] exact date.
+@misc{irobotnews2024cert,
+  author       = {{Robot News}},
+  title        = {{ROBOTIS} and {Neubility} obtain the first operational safety certification for outdoor mobile robots},
+  howpublished = {Robot News},
+  month        = jan,
+  year         = {2024},
+  url          = {http://www.irobotnews.com/news/articleView.html?idxno=33926},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% ======== Commercial sidewalk robots and crossing practice (web) ========
+
+% Starship blog, 30 Sep. 2022. Checked 2026-11-11: pre-mapped crossing points;
+% robots cross on green pedestrian light or when judged safe; moving objects
+% detected up to 90 m (company claim).
+@misc{starship2022roadusers,
+  author       = {{Starship Technologies}},
+  title        = {Robots and road users},
+  howpublished = {Company blog},
+  month        = sep,
+  year         = {2022},
+  url          = {https://www.starship.xyz/news/robots-and-road-users/},
+  note         = {Accessed Nov. 11, 2026}
+}
+
+% Starship blog, 26 Sep. 2022. Checked 2026-11-11: pedestrians asked to press
+% crossing buttons; "in some areas, our robots are now communicating with
+% traffic light systems" (method not described).
+@misc{starship2022wild,
+  author       = {{Starship Technologies}},
+  title        = {Robots `in the wild'},
+  howpublished = {Company blog},
+  month        = sep,
+  year         = {2022},
+  url          = {https://www.starship.xyz/news/robots-in-the-wild/},
+  note         = {Accessed Nov. 11, 2026}
+}
+
+% Starship FAQ. Checked 2026-11-11: twelve cameras, ultrasonic sensors, radar;
+% cameras are the main source for detecting cars and traffic lights; remote
+% assistant notified when a robot stops; about 125,000 road and driveway
+% crossings per day.
+@misc{starshipfaq,
+  author       = {{Starship Technologies}},
+  title        = {Frequently asked questions},
+  howpublished = {Web page},
+  year         = {2026},
+  url          = {https://www.starship.xyz/faq/},
+  note         = {Accessed Nov. 11, 2026}
+}
+
+% U.S. Patent 11,227,497 B2, granted 18 Jan. 2022, priority 5 Sep. 2017.
+% Onboard camera reads the pedestrian signal; vehicles judged by size and
+% trajectory; a second sensor monitors hazards during the crossing.
+@misc{heinla2022patent,
+  author       = {Heinla, Ahti and Reinp{\~o}ld, Risto and Korjus, Kristjan},
+  title        = {Mobile robot having collision avoidance system for crossing a road from a pedestrian pathway},
+  howpublished = {U.S. Patent 11,227,497 B2},
+  month        = jan,
+  year         = {2022},
+  note         = {Assignee: Starship Technologies O{\"U}}
+}
+
+% Hyundai Motor Group Robotics Lab story, 9 Aug. 2024. Checked 2026-11-11:
+% DAL-e Delivery has two LiDARs and four camera modules; police signal data is
+% linked to the fleet control system, which pre-computes phase order and waiting
+% time; onboard AI vision re-checks the on-site signal.
+@misc{hyundai2024dale,
+  author       = {{Hyundai Motor Group Robotics Lab}},
+  title        = {Hyundai and {Kia} autonomous delivery robot crosses a crosswalk using linked traffic signal information},
+  howpublished = {Company media story},
+  month        = aug,
+  year         = {2024},
+  url          = {https://robotics.hyundai.com/story/media/view.do?seq=247},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% Daily Hankooki, 11 Aug. 2024. Quotes the Korea Road Traffic Authority (KoROAD):
+% existing outdoor robots recognize only the signal state by camera and cannot
+% know the remaining time; recognition fails under weather, backlight and
+% obstacles; signal data comes from the Urban Traffic Information Center (UTIC).
+@misc{koroad2024signal,
+  author       = {Ahn, Hee-min},
+  title        = {{KoROAD}: ``Mobile robot moves with real-time traffic signal information, a first in Korea''},
+  howpublished = {Daily Hankooki},
+  month        = aug,
+  year         = {2024},
+  url          = {https://daily.hankooki.com/news/articleView.html?idxno=1115788},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% Neubility NEUBIE Q&A page. Checked 2026-11-11: more than ten cameras per
+% robot, camera-based V-SLAM where GNSS degrades, radar and stereo cameras for
+% obstacles; no statement on the crosswalk decision logic.
+@misc{neubilityfaq,
+  author       = {{Neubility}},
+  title        = {{NEUBIE} {Q\&A}},
+  howpublished = {Web page},
+  year         = {2026},
+  url          = {https://neubility.career.greetinghr.com/ko/neubieqna},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% Bloter field report, 16 Jul. 2026: body cameras distinguish signal colors;
+% with 3 s of green left the robot waited for the next phase; cameras and
+% visual AI instead of LiDAR.
+@misc{bloter2026neubie,
+  author       = {Jeong, Yu-jin},
+  title        = {{NEUBIE} roams {Seongsu-dong}: {Neubility} goes beyond delivery to patrol},
+  howpublished = {Bloter},
+  month        = jul,
+  year         = {2026},
+  url          = {https://www.bloter.net/news/articleView.html?idxno=668244},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% AI Times, 19 Dec. 2024. Songdo, Incheon: a car stopped over the stop line hid
+% the pedestrian signal; the remote control center judged green from other
+% pedestrians and drove the robot across; the signal changed and the robot
+% contacted a right-turning vehicle.
+@misc{aitimes2024neubility,
+  author       = {Park, Su-bin},
+  title        = {{Neubility} delivery robot in contact accident with a car: ``Preparing measures to prevent recurrence''},
+  howpublished = {AI Times},
+  month        = dec,
+  year         = {2024},
+  url          = {https://www.aitimes.com/news/articleView.html?idxno=166358},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% ROBOTIS AI (ROBOEATS) FAQ. Checked 2026-11-11: GAEMI uses LiDAR and cameras;
+% (translated) "recognizes the crosswalk signal by itself according to traffic
+% law and crosses safely"; an operator monitors at all times; about 6 km/h.
+@misc{robotisaifaq,
+  author       = {{ROBOTIS AI}},
+  title        = {{ROBOEATS} robot delivery {FAQ}},
+  howpublished = {Web page},
+  year         = {2026},
+  url          = {https://www.robotis-ai.com/},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}
+
+% Seoul Economic Daily, 19 Nov. 2023: ROBOTIS GAEMI pilot in Magok since 2021
+% under a regulatory sandbox; deep-learning perception; a control center at
+% headquarters monitors operation in real time.
+@misc{sedaily2023gaemi,
+  author       = {{Seoul Economic Daily}},
+  title        = {Dodging pedestrians and crossing crosswalks: {K}-delivery robots spread nationwide},
+  howpublished = {Seoul Economic Daily},
+  month        = nov,
+  year         = {2023},
+  url          = {https://www.sedaily.com/article/13793719},
+  note         = {In Korean. Accessed Nov. 11, 2026}
+}

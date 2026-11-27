@@ -14,6 +14,9 @@
 # 사용법: run_crossing_demo.sh [--no-viz] [crossing_manager 파라미터: -p name:=value ...]
 # 인프라 인식 노드 (T8, 비교 방법별, scenarios/run_trial.py가 환경 변수로 지정):
 #   PERCEPTION=det            M2+ 검출 기준선 (infra_detector_node.py -> /infra/det/hazard)
+#   PERCEPTION=robot_det      R+S 로봇 시점 검출 (infra_detector_node.py view:=robot -> /robot/det/hazard)
+#   VETO_PERCEPTION=vlm_perceiver  H의 VLM 거부권 (vlm_decision_node.py role:=perceiver -> /infra/vlm/hazard),
+#                             VETO_ARGS (추가 -p 인자). VLM_URL, VLM_MODEL은 위와 같음
 #   PERCEPTION=vlm_perceiver  M6 VLM 인식기 (vlm_decision_node.py role:=perceiver -> /infra/vlm/hazard)
 #   PERCEPTION=vlm_decider    M4 VLM 판단자 (vlm_decision_node.py -> /infra/vlm/decision)
 #   VLM_URL (기본 http://127.0.0.1:8080/v1/chat/completions), VLM_MODEL, PERCEPTION_ARGS (추가 -p 인자)
@@ -126,13 +129,36 @@ case "${PERCEPTION:-}" in
         start t8_perception /usr/bin/python3 -u "$SCRIPTS/infra_detector_node.py" --ros-args -p use_sim_time:=true \
             -p intersection_map:="$INTERSECTION_MAP" -p calibration:="$CALIB" -p log_dir:="$LOG/perception" \
             "${P_ARGS[@]}" ;;
+    robot_det)
+        start t8_perception /usr/bin/python3 -u "$SCRIPTS/infra_detector_node.py" --ros-args -r __node:=robot_detector \
+            -p use_sim_time:=true -p view:=robot -p image_topic:=/zed2i/zed_node/rgb/color/rect/image \
+            -p hazard_topic:=/robot/det/hazard -p intersection_map:="$INTERSECTION_MAP" -p log_dir:="$LOG/perception" \
+            "${P_ARGS[@]}" ;;
     vlm_perceiver|vlm_decider)
+        # cache_prompt true (2026-11-09): 시스템 지시문 KV 재사용으로 응답 1.83 -> 1.42 s (차량 장면). 이전엔 재현성 때문에
+        # 껐는데, 끄면 M3 응답 2회가 계약 신선도 3 s를 넘겨 차량 있는 장면에서 출발하지 못함. seed 0, 온도 0은 그대로
         start t8_perception /usr/bin/python3 -u "$SCRIPTS/vlm_decision_node.py" --ros-args -p use_sim_time:=true \
             -p intersection_map:="$INTERSECTION_MAP" -p calibration:="$CALIB" -p log_dir:="$LOG/perception" \
             -p server_url:="${VLM_URL:-http://127.0.0.1:8080/v1/chat/completions}" -p model:="${VLM_MODEL:-qwen3vl2b}" \
-            -p role:="${PERCEPTION#vlm_}" -p "extra_body:='{\"cache_prompt\": false, \"seed\": 0}'" "${P_ARGS[@]}" ;;
+            -p role:="${PERCEPTION#vlm_}" -p "extra_body:='{\"cache_prompt\": true, \"seed\": 0}'" "${P_ARGS[@]}" ;;
     *) echo "[demo] 알 수 없는 PERCEPTION=$PERCEPTION"; exit 1 ;;
 esac
+read -r -a V_ARGS <<< "${VETO_ARGS:-}"
+# VETO_PERCEPTION=vlm_state (2026-11-14, U 셀): VLM 장면 상태 채널 (vlm_state_node.py). 1080p 저속 영상으로 횡단보도 상태
+# (open/closed/controlled_stop/controlled_go)를 몇 초마다 묻고 closed/controlled_stop이면 거부권 메시지(vlm_hazard HAZARD)를 냄.
+# crossing_manager는 veto_topic으로 받아 WAIT만 추가 (veto_max_image_age_s를 길게, 예: 12 s)
+if [ "${VETO_PERCEPTION:-}" = "vlm_state" ]; then
+    start t8_veto /usr/bin/python3 -u "$SCRIPTS/vlm_state_node.py" --ros-args -p use_sim_time:=true \
+        -p log_dir:="$LOG/perception_veto" \
+        -p server_url:="${VLM_URL:-http://127.0.0.1:8080/v1/chat/completions}" -p model:="${VLM_MODEL:-qwen3vl8b}" \
+        "${V_ARGS[@]}"
+fi
+if [ "${VETO_PERCEPTION:-}" = "vlm_perceiver" ]; then
+    start t8_veto /usr/bin/python3 -u "$SCRIPTS/vlm_decision_node.py" --ros-args -r __node:=vlm_veto -p use_sim_time:=true \
+        -p intersection_map:="$INTERSECTION_MAP" -p calibration:="$CALIB" -p log_dir:="$LOG/perception_veto" \
+        -p server_url:="${VLM_URL:-http://127.0.0.1:8080/v1/chat/completions}" -p model:="${VLM_MODEL:-qwen3vl2b}" \
+        -p role:=perceiver -p "extra_body:='{\"cache_prompt\": true, \"seed\": 0}'" "${V_ARGS[@]}"
+fi
 # 횡단 중 양보용 공통 검출 노드 (YIELD_PERCEPTION=det, 모든 방법 같은 입력 -> /infra/det/hazard).
 # M2+는 인식 노드가 같은 토픽을 내므로 따로 띄우지 않음. YIELD_PERCEPTION_ARGS: 추가 -p 인자 (server_url 등)
 read -r -a Y_ARGS <<< "${YIELD_PERCEPTION_ARGS:-}"

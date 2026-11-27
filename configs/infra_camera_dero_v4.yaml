@@ -1,0 +1,44 @@
+# 교차로(인프라) 카메라 시점 v4 (2026-11-16, 사용자 결정). 남서쪽 모서리 차량 신호등 기둥 위 (-5.5, 3.5), 높이 4.0 m
+# (보행 신호등 머리 3.5 m보다 0.5 m 높음), 방위 30° (+x에서 +y 쪽), 아래로 22°, 12 mm (화각 82°). v3(북서쪽 기둥 6.0 m, 34°)보다
+# 낮고 덜 숙여 양쪽 도로와 지평선이 함께 보인다. 사용자 의견: 실제 설치 높이에 더 가깝게, 전체 상황이 보이도록.
+# 같은 날 장면도 바꿈 (dero_test_nav2.usd, 백업 dero_test_nav2.backup_20261116_v3scene.usd): 카메라 기둥(Vehicle_East/North)과
+# 남쪽 보행 신호등(Pedestrian_South)을 world -x 2 m, 동쪽 차량 신호등 기둥(Vehicle_South/West) +x 2.5 m 이동, 북쪽 보행 신호등은 원래 자리; 도로·보도·차선을 ±1300 m로 연장(연장부는 충돌체 없는 *_Ext 박스; 원래 박스를 키우면 로봇 바퀴가 가라앉음); 하늘 HDRI qwantani_4k.
+# 주의: v3 결과(runs/2026-11-12-v3, 11-14-u, 11-15-uo, 11-15-m5v2)와 같은 조건이 아니다. v4로 돌린 결과는 새 캠페인 폴더에 둔다.
+camera_id: IntersectionCamera
+frame: world
+translate:
+- -5.5
+- 3.5
+- 4.0
+orient_wxyz:
+- 0.7179675985244508
+- 0.48427526002164617
+- -0.27959645173537345
+- -0.41451878627752087
+convention: usd
+focal_length_mm: 12.0
+horizontal_aperture_mm: 20.954999923706055
+image_size:
+- 640
+- 360
+world_to_map:
+  world_ref:
+  - 5.996
+  - 6.065
+  map_ref:
+  - 0.73
+  - 0.0
+  yaw_deg: 180.0
+crosswalk_world:
+- -3.1
+- 3.1
+- 4.9
+- 7.9
+robot_box:
+  length_front: 0.65
+  length_rear: 0.68
+  half_width: 0.5
+  height: 0.9
+robot_goal_map:
+- 11.7
+- -0.3

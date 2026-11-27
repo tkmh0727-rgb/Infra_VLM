@@ -207,7 +207,7 @@ SYSTEM_PROMPT_V2 = (
     "frames from a fixed, elevated infrastructure camera, plus text context about the robot and, when available, "
     "the pedestrian signal timing (SPaT) for the robot's crossing.\n"
     "The delivery robot itself is a black, box-shaped, four-wheeled robot about 1.3 m long and 0.9 m tall, much "
-    "smaller and lower than a car. It starts on the sidewalk at the lower right of the image and may be waiting at "
+    "smaller and lower than a car. It starts on the sidewalk at the right side of the image and may be waiting at "
     "the curb, turning, moving toward the crosswalk or crossing it. In every frame it is the object inside the "
     "shaded CYAN box labelled ROBOT. It is NOT a vehicle; never list it as one.\n"
     "Image markings (when present): the YELLOW outline is the crosswalk the robot will cross, the CYAN box labelled "
@@ -384,6 +384,9 @@ def consistency_check_v2(res):
 # 출력 hazard: HAZARD(진로 위험) | CLEAR(진로와 접근로가 보이고 비어 있음) | UNKNOWN(가림·불명확).
 # 잘린 출력은 회수하지 않는다 (실행 계약: 스키마가 완전한 응답만 유효).
 PROMPT_VERSION_P = 3
+# 5 (M3, 2026-11-09, docs 설계: "VLM 입력은 인프라 영상뿐"): 상황 텍스트에서 로봇 상태 문장을 뺀다 (교차로 설명·프레임 설명만).
+#   차량 항목에 시각 단서(cues: 제동등·방향지시등·비상등)·행동 가설(behavior)·불확실성을 추가. 의도 파악(S3·S5)에서
+#   검출·추적과 무엇이 다른지 기록으로 남기기 위함. hazard 규칙은 그대로이고, 일관성 검사는 진입 행동인데 CLEAR를 막는다.
 # 4 (M6b, 2026-11-05 dev): 차량 위치를 바퀴가 도로에 닿는 지점으로 판단 (원근 오인 대응). 8B dev 헛경보 90건이 모두
 #   "on_crosswalk" 보고였음 (높은 옆쪽 카메라라 횡단보도 앞에 선 차량의 차체가 횡단보도를 덮어 보임). build_request_p(version=4)
 #   결과 (dev 225, 8B, 현재 일관성 규칙): 헛경보 106 -> 104/201, 위험 놓침 3 -> 1/24. 여전히 차량을 on_crosswalk로 보고해
@@ -399,7 +402,7 @@ SYSTEM_PROMPT_P = (
     "state; another module handles signal timing. Your only job is to report whether the robot's path across the "
     "crosswalk is safe from vehicles and obstacles right now.\n"
     "The delivery robot itself is a black, box-shaped, four-wheeled robot about 1.3 m long and 0.9 m tall, much "
-    "smaller and lower than a car. It starts on the sidewalk at the lower right of the image and may be waiting at "
+    "smaller and lower than a car. It starts on the sidewalk at the right side of the image and may be waiting at "
     "the curb, turning, moving toward the crosswalk or crossing it. In every frame it is the object inside the "
     "shaded CYAN box labelled ROBOT. It is NOT a vehicle or an obstacle; never list it.\n"
     "Image markings (when present): the YELLOW outline is the crosswalk the robot will cross, the CYAN box labelled "
@@ -418,6 +421,8 @@ SYSTEM_PROMPT_P = (
     "Report only what is visible in the frames; do not invent vehicles. Give the reasoning in one short sentence."
 )
 
+# 2026-11-11 카메라 시점 v2 (configs/infra_camera_dero_v2.yaml, 북서 보도 기둥): 로봇 대기 위치가 화면 오른쪽 중간 높이에 보여
+# 지시문의 로봇 위치 설명을 'lower right' -> 'right side'로 바꿈 (v1 결과 runs/2026-11-09-main은 'lower right'로 얻음).
 # P4: P3 + 바닥 접점 규칙 (1번 항목 끝에 덧붙임)
 GROUND_CONTACT_P4 = (
     " Judge where each vehicle is by where its wheels touch the road, not by how its body overlaps the yellow "
@@ -444,6 +449,52 @@ OUTPUT_SCHEMA_P = {
     "required": ["scene", "hazard", "reasoning"],
 }
 
+# ---- P5 (M3): 영상만, 행동·단서·불확실성 ----
+# 첫 안(긴 지시문 + 차량 항목 전부 새 enum)은 8B가 차량을 아예 빠뜨렸음 (기록 G3 영상 12장: v3 12/12 차량 보고, 첫 안 0/12,
+# 횡단보도 위 차량을 CLEAR). 그래서 v3 지시문·차량 항목을 그대로 두고 단서·행동·불확실성 세 항목만 덧붙인다.
+SYSTEM_PROMPT_P5 = SYSTEM_PROMPT_P.replace(
+    "You receive frames from a fixed, elevated infrastructure camera. You do NOT decide whether to cross and you "
+    "are not told the signal state;",
+    "You receive only frames from a fixed, elevated infrastructure camera. You do NOT decide whether to cross, and "
+    "you are not told the signal state or the robot's state;", 1
+).replace(
+    "path soon. If you see no vehicle, the list is empty.",
+    "path soon; the light cues you can actually see on it (brake_lights, turn_signal_left, turn_signal_right, "
+    "hazard_lights; none if its lights are off, not_visible if you cannot see them); your hypothesis of what it will "
+    "do next (yielding = stopping and staying stopped for the crosswalk, will_proceed = will enter or keep entering "
+    "the crosswalk, turning_across_crosswalk, going_straight = will not reach the crosswalk, leaving, unknown); and "
+    "how uncertain that hypothesis is (low, medium, high). A real intention is not observable: say unknown when the "
+    "frames do not show enough. If you see no vehicle, the list is empty.", 1
+).replace(
+    "Report only what is visible in the frames; do not invent vehicles.",
+    "Report only what is visible in the frames; do not invent vehicles or lights.", 1)
+assert SYSTEM_PROMPT_P5.count("turn_signal_left") == 1 and "robot's state" in SYSTEM_PROMPT_P5
+
+_VEHICLE_ITEM_P5 = {
+    "type": "object",
+    "properties": dict(_VEHICLE_ITEM["properties"], **{
+        "cues": {"type": "array", "maxItems": 3, "items": {"type": "string", "enum": [
+            "brake_lights", "turn_signal_left", "turn_signal_right", "hazard_lights", "none", "not_visible"]}},
+        "behavior": {"type": "string", "enum": ["yielding", "will_proceed", "turning_across_crosswalk",
+                                                 "going_straight", "leaving", "unknown"]},
+        "uncertainty": {"type": "string", "enum": ["low", "medium", "high"]}}),
+    "required": _VEHICLE_ITEM["required"] + ["cues", "behavior", "uncertainty"]}
+
+OUTPUT_SCHEMA_P5 = {
+    "type": "object",
+    "properties": {
+        "scene": {
+            "type": "object",
+            "properties": {
+                "vehicles": {"type": "array", "items": _VEHICLE_ITEM_P5, "maxItems": 6},
+                "path_blocked_by_objects": {"type": "boolean"},
+                "view_blocked": {"type": "boolean"}},
+            "required": ["vehicles", "path_blocked_by_objects", "view_blocked"]},
+        "hazard": {"type": "string", "enum": list(HAZARDS)},
+        "reasoning": {"type": "string", "maxLength": 120}},
+    "required": ["scene", "hazard", "reasoning"],
+}
+
 # 버전 1의 긴 출력 형식 (기록 재현용)
 OUTPUT_SCHEMA_P_V1 = {
     "type": "object",
@@ -465,26 +516,34 @@ OUTPUT_SCHEMA_P_V1 = {
 }
 
 
-def context_text_p(ctx, frame_note):
-    r = ctx["robot"]
-    return "\n".join([
-        f"Intersection: {ctx['intersection'].get('description', ctx['intersection'].get('id'))}",
-        f"Frames: {frame_note}",
-        f"Robot: {ROBOT_STATE_TEXT.get(r.get('state'), str(r.get('state')))}.",
-    ])
+def context_text_p(ctx, frame_note, version=PROMPT_VERSION_P):
+    """버전 5부터 로봇 상태 문장 없음 (영상 외 로봇 정보는 시각 표시의 ROBOT 상자뿐)."""
+    lines = [f"Intersection: {ctx['intersection'].get('description', ctx['intersection'].get('id'))}",
+             f"Frames: {frame_note}"]
+    if version < 5:
+        r = ctx["robot"]
+        lines.append(f"Robot: {ROBOT_STATE_TEXT.get(r.get('state'), str(r.get('state')))}.")
+    return "\n".join(lines)
 
 
 def build_request_p(ctx, frames_jpeg, *, model, layout="grid", frame_labels=None, max_tokens=700,
-                    temperature=0.0, schema=True, version=PROMPT_VERSION_P):
-    """인식기 요청. 영상 배치는 build_request_v2와 같고 SPaT·필요 시간 문구가 없다. version 4 = M6b (바닥 접점 규칙)"""
+                    temperature=0.0, schema=True, version=PROMPT_VERSION_P, geometry_lines=None):
+    """인식기 요청. 영상 배치는 build_request_v2와 같고 SPaT·필요 시간 문구가 없다. version 4 = M6b (바닥 접점 규칙),
+    6 = 기하 보조 의도 인식기 (M4): geometry_lines(검출기 트랙 설명, geometry_line())를 상황 텍스트에 덧붙인다."""
     req = build_request_v2(ctx, frames_jpeg, model=model, layout=layout, frame_labels=frame_labels,
                            max_tokens=max_tokens, temperature=temperature, schema=False)
-    req["messages"][0]["content"] = {3: SYSTEM_PROMPT_P, 4: SYSTEM_PROMPT_P4}[version]
+    req["messages"][0]["content"] = {3: SYSTEM_PROMPT_P, 4: SYSTEM_PROMPT_P4, 5: SYSTEM_PROMPT_P5,
+                                     6: SYSTEM_PROMPT_P6}[version]
     note = req["messages"][1]["content"][-1]["text"].split("\n")[1][len("Frames: "):]
-    req["messages"][1]["content"][-1]["text"] = context_text_p(ctx, note)
+    text = context_text_p(ctx, note, version)
+    if version >= 6:
+        text += "\nTracked vehicles (infrastructure detector, current frame):\n" + \
+            "\n".join(geometry_lines or ["none (no vehicle is currently tracked)"])
+    req["messages"][1]["content"][-1]["text"] = text
     if schema:
-        req["response_format"] = {"type": "json_schema",
-                                  "json_schema": {"name": "crossing_perception", "schema": OUTPUT_SCHEMA_P}}
+        req["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "crossing_perception",
+            "schema": OUTPUT_SCHEMA_P6 if version >= 6 else OUTPUT_SCHEMA_P5 if version >= 5 else OUTPUT_SCHEMA_P}}
     return req
 
 
@@ -503,6 +562,11 @@ def parse_response_p(text):
         return out
     for k in ("scene", "reasoning", "confidence"):
         out[k] = d.get(k, out[k])
+    if "tracked" in d:  # P6 (기하 보조): 트랙별 행동 가설. scene 대신 tracked·untracked_vehicles를 둔다
+        out["tracked"] = d.get("tracked")
+        out["untracked_vehicles"] = d.get("untracked_vehicles")
+        out["scene"] = {"vehicles": [], "path_blocked_by_objects": d.get("path_blocked_by_objects"),
+                        "view_blocked": d.get("view_blocked")}
     hz = str(d.get("hazard", "")).strip().upper()
     if hz in HAZARDS:
         out["hazard"] = hz
@@ -512,12 +576,43 @@ def parse_response_p(text):
 
 
 def consistency_check_p(res):
-    """자기모순 CLEAR 차단: 진로를 지날 차량, 통로 막힘, 시야 가림을 적었는데 CLEAR -> 사유, 아니면 None."""
+    """자기모순 CLEAR 차단: 진로를 지날 차량, 통로 막힘, 시야 가림을 적었는데 CLEAR -> 사유, 아니면 None.
+    P6(tracked 키가 있는 응답)에서는 근거 없는 HAZARD도 사유를 돌려준다 (노드는 이를 UNKNOWN으로 낮춤)."""
+    sc = res.get("scene") or {}
+    if res.get("hazard") == "HAZARD" and "tracked" in res:
+        # 2026-11-10 G3 폐루프: 정지해 양보하는 V1을 "yielding"이라 적고도 will_cross_robot_path true / HAZARD로 답해 출발한
+        # 로봇을 확정선 앞에서 세움. HAZARD는 진입 행동(will_proceed / turning_across_crosswalk), 양보·이탈이 아닌 차량의
+        # 경로 교차, 추적 안 된 차량, 통로 막힘 중 하나로 뒷받침돼야 한다. 양보(yielding)·이탈(leaving)은 정의상 경로를 안 지남
+        support = False
+        for v in res.get("tracked") or []:
+            if not isinstance(v, dict):
+                continue
+            b = v.get("behavior")
+            if b in ("will_proceed", "turning_across_crosswalk"):
+                support = True
+            elif v.get("will_cross_robot_path") and b not in ("yielding", "leaving"):
+                support = True
+        if (res.get("untracked_vehicles") or sc.get("untracked_vehicles") or 0) > 0:
+            support = True
+        if res.get("path_blocked_by_objects") or sc.get("path_blocked_by_objects"):
+            support = True
+        if not support:
+            ids = ", ".join(f"{v.get('id')} {v.get('behavior')}" for v in res.get("tracked") or [] if isinstance(v, dict))
+            return f"HAZARD인데 근거 없음 (추적 차량 모두 양보/이탈/직진: {ids or '없음'})"
+        return None
     if res.get("hazard") != "CLEAR":
         return None
-    sc = res.get("scene") or {}
+    # P6: 검출기 트랙별 행동 가설이 진입(will_proceed / turning_across_crosswalk)이거나 경로를 지난다는데 CLEAR
+    for v in res.get("tracked") or []:
+        if isinstance(v, dict) and (v.get("will_cross_robot_path")
+                                    or v.get("behavior") in ("will_proceed", "turning_across_crosswalk")):
+            return f"CLEAR인데 {v.get('id')} {v.get('behavior')} / 경로 교차 {v.get('will_cross_robot_path')}"
     if any(isinstance(v, dict) and v.get("will_cross_robot_path") for v in sc.get("vehicles") or []):
         return "CLEAR인데 로봇 진로를 지날 차량을 보고함"
+    # P5: 행동 가설이 진입(will_proceed / turning_across_crosswalk)인데 CLEAR
+    for v in sc.get("vehicles") or []:
+        if isinstance(v, dict) and v.get("behavior") in ("will_proceed", "turning_across_crosswalk"):
+            return f"CLEAR인데 진입 행동({v.get('behavior')}) 차량을 보고함"
     # 횡단보도가 곧 로봇 진로: 횡단보도 위 차량을 적고 CLEAR면 모순. M2+(검출기)의 "횡단보도 위 차량 = 위험"과 같은 규칙을
     # VLM이 본 사실에 적용 (2026-11-05 dev: "횡단보도 위에 멈췄지만 진로는 아님" CLEAR로 놓침 6 -> 3, 헛경보 90 -> 106).
     # M4(판단자)에는 넣지 않음: 판단 자체를 쓰는 역할이고, 넣으면 놓친 GO 0 -> 20/45
@@ -528,3 +623,101 @@ def consistency_check_p(res):
     if sc.get("view_blocked"):
         return "CLEAR인데 시야가 막혔다고 보고함"
     return None
+
+
+# ---- P6 (M4, 2026-11-09): 기하 보조 의도 인식기 ----
+# M3(영상만)는 G3·G4·G5에서 횡단보도 앞·옆 차량을 "횡단보도 위"로 오인해 거짓 HAZARD로 출발하지 못했다 (2026-11-09 본실험
+# 25회). 위치·속도는 검출기·추적(M2)이 더 정확하므로 VLM에는 검출기 트랙의 기하(상자 MAGENTA V1…, 거리·속도·접근 여부 글)를
+# 주고 행동 가설(양보·진입·직진·이탈)과 위험만 묻는다. 판단은 검출기 위험(M2 규칙) OR VLM HAZARD (거부권, VLM은 WAIT만 더함).
+# 실제 로봇에서도 같은 검출기·VLM 입력으로 만들 수 있다 (시뮬 정답 미사용).
+PROMPT_VERSION_P6 = 6
+VEHICLE_RADIUS_M = 1.2        # infra_perception.assess vehicle_radius_m (횡단보도 위 판정 반경)
+BEHAVIORS_P6 = ["yielding", "will_proceed", "turning_across_crosswalk", "going_straight", "leaving", "unknown"]
+
+SYSTEM_PROMPT_P6 = (
+    "You are the intent-assessment module of a sidewalk delivery robot at a signalized crosswalk. You receive frames "
+    "from a fixed, elevated infrastructure camera and, in the text, the position and motion of every vehicle that an "
+    "infrastructure detector is tracking in these frames. Each tracked vehicle is marked in the images by a MAGENTA "
+    "box with its label (V1, V2, ...). The geometry (where a vehicle is, how fast it moves, whether it is on the "
+    "crosswalk, whether it is getting closer) is measured by the detector and is more reliable than your impression "
+    "from the image; do not re-estimate it. You do NOT decide whether to cross, and you are not told the signal state "
+    "or the robot's state; another module handles signal timing.\n"
+    "Other markings: the YELLOW outline is the crosswalk the robot will cross, the CYAN box labelled ROBOT is the "
+    "robot itself (a small black box-shaped robot; it is NOT a vehicle, never list it), and the CYAN arrow is its "
+    "path across the crosswalk.\n"
+    "Answer in the JSON schema:\n"
+    "1. tracked: for each tracked vehicle (same labels as the text), the light cues you can actually see on it "
+    "(brake_lights, turn_signal_left, turn_signal_right, hazard_lights; none if its lights are off, not_visible if "
+    "you cannot see them); your hypothesis of what the driver is about to do, combining the visible cues (lights, "
+    "wheel angle, lane position, how it moved across the frames) with the given motion history: yielding = stopping "
+    "or stopped to let the robot cross and will stay stopped; will_proceed = will enter or keep entering the "
+    "crosswalk; turning_across_crosswalk = turning so that it will drive over the crosswalk; going_straight = will "
+    "pass without reaching the crosswalk; leaving = has already passed the crosswalk and is moving away; unknown "
+    "when the frames do not show enough. Then whether it will cross the robot's path within the next few seconds, "
+    "and how uncertain the hypothesis is (low, medium, high). A real intention is not observable: prefer unknown to "
+    "a guess.\n"
+    "2. untracked_vehicles: the number of vehicles you can see that have no MAGENTA box (0 if none). The white "
+    "sidewalk, road markings, signal poles, signal heads and shadows are not vehicles.\n"
+    "3. path_blocked_by_objects: whether objects such as cones or barriers on the crosswalk leave too little room "
+    "for the robot along its path. view_blocked: whether part of the crosswalk or its approaches is hidden.\n"
+    "4. hazard: HAZARD if any vehicle (tracked or not) is on the robot's path or will enter it soon, or objects "
+    "block the path. CLEAR if no vehicle will cross the robot's path soon (yielding and staying stopped, moving "
+    "away, or passing without reaching the crosswalk) and nothing blocks the path. UNKNOWN if the view is blocked. "
+    "Be consistent: a vehicle you call yielding or leaving does not cross the robot's path (will_cross_robot_path "
+    "false), and a vehicle stopped before the crosswalk is not a hazard by itself.\n"
+    "Report only what is visible; do not invent vehicles or lights. Give the reasoning in one short sentence."
+)
+
+OUTPUT_SCHEMA_P6 = {
+    "type": "object",
+    "properties": {
+        "tracked": {"type": "array", "maxItems": 6, "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "maxLength": 4},
+                "cues": {"type": "array", "maxItems": 3, "items": {"type": "string", "enum": [
+                    "brake_lights", "turn_signal_left", "turn_signal_right", "hazard_lights", "none", "not_visible"]}},
+                "behavior": {"type": "string", "enum": BEHAVIORS_P6},
+                "will_cross_robot_path": {"type": "boolean"},
+                "uncertainty": {"type": "string", "enum": ["low", "medium", "high"]}},
+            "required": ["id", "cues", "behavior", "will_cross_robot_path", "uncertainty"]}},
+        "untracked_vehicles": {"type": "integer", "minimum": 0, "maximum": 9},
+        "path_blocked_by_objects": {"type": "boolean"},
+        "view_blocked": {"type": "boolean"},
+        "hazard": {"type": "string", "enum": list(HAZARDS)},
+        "reasoning": {"type": "string", "maxLength": 120}},
+    "required": ["tracked", "untracked_vehicles", "path_blocked_by_objects", "view_blocked", "hazard", "reasoning"],
+}
+
+
+def _rect_dist(x, y, rect):
+    x0, x1, y0, y1 = rect
+    return ((max(x0 - x, 0.0, x - x1)) ** 2 + (max(y0 - y, 0.0, y - y1)) ** 2) ** 0.5
+
+
+def geometry_line(label, now, old, crosswalk, dt_s=1.5):
+    """검출기 트랙 하나의 기하 설명. now: 현재 프레임의 트랙(infra_perception.assess vehicles 항목), old: dt_s 전
+    프레임의 같은 트랙 또는 None, crosswalk: map (x0, x1, y0, y1). 수치는 검출기 값 그대로(시뮬 정답 아님)."""
+    dist_c = _rect_dist(now["x"], now["y"], crosswalk)
+    edge = max(0.0, dist_c - VEHICLE_RADIUS_M)
+    sp = now.get("speed") or 0.0
+    where = "on the crosswalk" if now.get("in_crosswalk") else f"about {edge:.1f} m from the crosswalk (not on it)"
+    motion = "stopped" if sp < 0.3 else f"moving at {sp:.1f} m/s"
+    trend = ""
+    if old is not None:
+        dsp = sp - (old.get("speed") or 0.0)
+        if dsp <= -0.3:
+            trend = f", slowing down (was {old['speed']:.1f} m/s {dt_s:.1f} s ago)"
+        elif dsp >= 0.3:
+            trend = f", speeding up (was {old['speed']:.1f} m/s {dt_s:.1f} s ago)"
+        elif sp >= 0.3:
+            trend = ", steady speed"
+        if not now.get("in_crosswalk"):
+            d_old = _rect_dist(old["x"], old["y"], crosswalk)
+            if d_old - dist_c >= 0.3:
+                trend += ", getting closer to the crosswalk"
+            elif dist_c - d_old >= 0.3:
+                trend += ", moving away from the crosswalk"
+    eta = now.get("eta_crosswalk_s")
+    eta_txt = f"; at its current speed it would reach the crosswalk in {eta:.1f} s" if eta is not None else ""
+    return f"{label}: {where}, {motion}{trend}{eta_txt}."

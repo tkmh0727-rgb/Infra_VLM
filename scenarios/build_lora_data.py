@@ -18,6 +18,8 @@ M6 인식기 LoRA 학습 데이터: 데이터셋 v2 dev 샘플을 폐루프 노�
 분할: dev 반복 1-4 학습, 5 검증. test(6-7)는 쓰지 않음 (학습 후 eval_dataset_v2로 한 번만 평가).
 
     /usr/bin/python3 scenarios/build_lora_data.py            # -> <dataset>/lora/m6_p3/{train,val}.jsonl, images/
+    /usr/bin/python3 scenarios/build_lora_data.py --name m6_p3r2 --reasoning scene --hazard-repeat 2   # run2
+    /usr/bin/python3 scenarios/build_lora_data.py --name m6_p3r3 --reasoning scene --hazard-repeat 2 --near-repeat 3 --drop-waiting
 """
 
 import argparse
@@ -98,6 +100,45 @@ def target(gt):
             "hazard": hazard, "reasoning": why}
 
 
+WHERE_TXT = {"on_crosswalk": "on the crosswalk", "approaching": "approaching the crosswalk",
+             "stopped_before_crosswalk": "stopped before the crosswalk", "leaving": "leaving the crosswalk",
+             "away": "away from the crosswalk"}
+NUM = ["No", "One", "Two", "Three", "Four", "Five", "Six"]
+
+
+def scene_reasoning(tgt):
+    """판단 근거를 정답 scene에서 만든다 (run1의 고정 문장 5개 -> '차량 없음' 지름길 학습 방지, 2026-11-07).
+    보이는 차량 수 + 차량별 위치·움직임 + 결론. 차량이 있으면 반드시 개수를 먼저 말하게 해 놓침을 줄인다."""
+    items = tgt["scene"]["vehicles"]
+    if not items:
+        head = "No vehicles are visible near the crosswalk."
+    else:
+        head = f"{NUM[len(items)]} vehicle{'s' if len(items) > 1 else ''} visible: " + "; ".join(
+            f"{WHERE_TXT[i['where']]}, {i['motion']}" + (", will cross the robot's path" if i["will_cross_robot_path"]
+                                                        else "") for i in items) + "."
+    tail = {"HAZARD": "A vehicle is in or will enter the robot's path, so it is not safe.",
+            "UNKNOWN": "A vehicle blocks the view of the crosswalk approach.",
+            "CLEAR": "No vehicle is in or will enter the robot's path."}[tgt["hazard"]]
+    return head + " " + tail
+
+
+def hazard_kind(gt):
+    """HAZARD 근거 차량 종류: 'waiting' = 멈춰 대기 중인 차량뿐 (출발 의도는 영상으로 알 수 없음, 시나리오 대본에서 온 라벨),
+    'near' = 움직이며 eta_crosswalk_s <= NEAR_ETA_S (진입 직전), 그 밖 None."""
+    ids = {r.split()[1] for r in gt.get("label_observable_reasons", []) if r.startswith("vehicle ")}
+    vs = [v for v in gt["vehicles"] if v["id"] in ids]
+    if not vs:
+        return None
+    if all(v["speed"] < 0.3 and v.get("phase") == "waiting" for v in vs):
+        return "waiting"
+    if any(v["speed"] >= 0.3 and v.get("eta_crosswalk_s") is not None and v["eta_crosswalk_s"] <= NEAR_ETA_S for v in vs):
+        return "near"
+    return None
+
+
+NEAR_ETA_S = 4.0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default=ev.DATASET)
@@ -105,6 +146,10 @@ def main():
     ap.add_argument("--val-reps", type=int, nargs="*", default=[5])
     ap.add_argument("--frame-scale", type=float, default=0.75)   # 폐루프 M6 perception_params와 같게
     ap.add_argument("--robot-fill", type=float, default=0.5)
+    ap.add_argument("--reasoning", choices=["template", "scene"], default="template")  # run2: scene
+    ap.add_argument("--hazard-repeat", type=int, default=1)   # 학습 분할에서 HAZARD 샘플 반복 (run2: 2)
+    ap.add_argument("--near-repeat", type=int, default=0)     # 진입 직전 차량 HAZARD 반복 (0이면 hazard-repeat, run3: 3)
+    ap.add_argument("--drop-waiting", action="store_true")    # 대기 차량만 근거인 HAZARD 샘플 제외 (run3)
     a = ap.parse_args()
 
     out = os.path.join(a.dataset, "lora", a.name)
@@ -128,14 +173,25 @@ def main():
             content.append({"type": "image", "image": rel})
         content.append(req["messages"][1]["content"][-1])
         tgt = target(gt)
+        kind = hazard_kind(gt) if tgt["hazard"] == "HAZARD" else None
+        if a.drop_waiting and kind == "waiting" and not any(i["where"] == "on_crosswalk" for i in tgt["scene"]["vehicles"]):
+            stats[("drop", "waiting")] += 1
+            continue
+        if a.reasoning == "scene":
+            tgt["reasoning"] = scene_reasoning(tgt)
         assert vc.consistency_check_p(dict(tgt)) is None or tgt["hazard"] != "CLEAR"
         split = "val" if int(row["rep"]) in a.val_reps else "train"
         rec = {"id": row["sample_id"], "scenario": row["scenario"],
                "messages": [{"role": "system", "content": req["messages"][0]["content"]},
                             {"role": "user", "content": content},
                             {"role": "assistant", "content": json.dumps(tgt, ensure_ascii=False)}]}
-        files[split].write(json.dumps(rec, ensure_ascii=False) + "\n")
-        stats[(split, tgt["hazard"])] += 1
+        n_rep = a.hazard_repeat if split == "train" and tgt["hazard"] == "HAZARD" else 1
+        if split == "train" and kind == "near" and a.near_repeat:
+            n_rep = a.near_repeat
+            stats[(split, "near")] += 1
+        for _ in range(n_rep):
+            files[split].write(json.dumps(rec, ensure_ascii=False) + "\n")
+        stats[(split, tgt["hazard"])] += n_rep
         for it in tgt["scene"]["vehicles"]:
             stats[(split, "where:" + it["where"])] += 1
     for f in files.values():

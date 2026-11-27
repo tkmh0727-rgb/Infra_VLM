@@ -1,10 +1,13 @@
 # 교차로(인프라) 카메라 보정값. VLM 입력의 시각 표시(vlm_overlay.py)가 world 좌표를 영상에 투영할 때 쓴다.
-# Isaac: /World/Infrastructure/Cameras/IntersectionCamera (사용자가 2026-10-15에 정한 값, dero_test_nav2.usd)
+# Isaac: /World/Infrastructure/Cameras/IntersectionCamera (dero_test_nav2.usd). 2026-11-09 사용자 요청으로 변경:
+# 2026-11-09 확정 (사용자가 Isaac 뷰포트에서 직접 맞춤): 남동쪽 모퉁이 (6.2, -0.4), 높이 4.8 m, 방위 127°, 아래로 41°.
+# 동쪽 우회전 차량은 횡단보도 4.5 m 앞, 북쪽 차량은 3.5 m 앞부터 보이고 횡단보도·로봇 대기 위치가 모두 들어옴.
+# 예전 값 translate [6.2, 1.1, 5.3], orient_wxyz [0.79152359, 0.38254410, 0.20739142, 0.42911445]
 # 실제 교차로에서는 같은 형식으로 그 카메라의 보정값을 넣는다.
 camera_id: IntersectionCamera
 frame: world                       # 아래 위치·자세의 기준 좌표계 (Isaac world, z 위)
-translate: [6.200000092387199, 1.1000000163912773, 5.300000078976154]
-orient_wxyz: [0.7915235908911874, 0.38254410481973145, 0.20739142199526245, 0.42911444978370683]
+translate: [6.200000092387199, -0.4000000059604645, 4.8]
+orient_wxyz: [0.859809065523969, 0.3972026559672809, 0.1280999230153595, 0.2941918262950147]
 convention: usd                    # USD 카메라: -Z 방향을 보고 +Y가 영상 위쪽
 focal_length_mm: 12.0
 horizontal_aperture_mm: 20.954999923706055

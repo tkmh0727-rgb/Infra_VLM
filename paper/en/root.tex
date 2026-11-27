@@ -1,0 +1,104 @@
+\documentclass[letterpaper, 10 pt, conference]{ieeeconf}  % Comment this line out if you need a4paper
+%\documentclass[a4paper, 10pt, conference]{ieeeconf}      % Use this line for a4 paper
+
+\IEEEoverridecommandlockouts                              % This command is only needed if
+                                                          % you want to use the \thanks command
+\overrideIEEEmargins                                      % Needed to meet printer requirements.
+
+\usepackage{iftex}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{\LARGE \bf
+Infrastructure-Assisted Crosswalk Entry Decisions for Delivery Robots with Latency-Aware Execution Verification
+}
+\author{Myeonghyeon Kim$^{1}$%
+\thanks{\todo{Funding acknowledgement}}%
+\thanks{$^{1}$\todo{Affiliation} {\tt\small tkmh0727@kaist.ac.kr}}%
+}
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+\pagestyle{empty}
+\begin{abstract}
+A sidewalk delivery robot needs both the remaining pedestrian-green time and information about turning vehicles to decide when to enter a signalized crosswalk. Its low-mounted sensors cannot recover the remaining signal time and may detect occluded or out-of-view vehicles too late. Intersection cameras and signal phase and timing (SPaT) information can fill these gaps, but infrastructure observations are already in the past when the robot acts after communication and interpretation. We present an infrastructure-assisted entry system and an interpreter-agnostic latency-aware execution contract. Before approving an entry proposal, the contract requires evidence freshness measured from image capture, consecutive confirmations on distinct frames, signal-condition recomputation using the latest SPaT, and rechecking until the commit line. It also requires the robot's camera to observe green at departure. The contract addresses signal, timing, and output-format errors; vehicle-hazard judgment remains the interpreter's responsibility. In closed-loop simulation that reflects actual processing latency in simulation time, the evaluation compares a robot-camera green-only baseline, SPaT-assisted onboard perception, infrastructure detection and tracking with rules, a vision-language model (VLM) decider, and a detector with a VLM veto. Deployable methods use only information available on a real robot; ground truth is a privileged evaluation reference. Outcomes are reported from proposals through contract blocking, departure, abort before commitment, commitment, and collision. \todo{Summarize infrastructure versus robot-only effects, contract ablations, and interpreter tradeoffs in unsafe entries, missed opportunities, and delay.}
+\end{abstract}
+\noindent\textbf{Keywords:} Delivery robots, crosswalk entry, infrastructure-assisted perception, signal phase and timing, execution verification, vision-language models
+
+\section{Introduction}
+Entering a crosswalk requires a sidewalk delivery robot to determine not only whether the pedestrian signal is green, but also whether enough time remains to clear the crossing and whether an approaching vehicle will enter its path. Departing on green alone can leave insufficient crossing time or expose the robot to turning vehicles. Excessive waiting can instead waste feasible entry opportunities. We study how intersection infrastructure information can support this decision on an existing delivery robot.
+
+A robot camera that recognizes signal color cannot determine the remaining pedestrian-green time. Its low viewpoint also delays observations of vehicles approaching from behind, turning from outside its field of view, or emerging from occlusion. Research using onboard sensors provides foundations for vehicle estimation and crossing decisions \cite{radwan2017crossing,radwan2020crossing,pieroni2024crossing}, but the observation coverage remains limited. An intersection camera observes approaches from a different viewpoint, while signal phase and timing (SPaT) provides the remaining green time \cite{sae2020j2735}. These sources address gaps in spatial coverage and signal timing, respectively.
+
+Adding infrastructure information alone is insufficient. Vehicles and signals change during capture, communication, and interpretation, so a proposal that was valid in an earlier image need not remain valid at execution. Directly executing the output of a slow vision-language model (VLM) can initiate motion using stale evidence or a signal state that has already changed. Alongside latency compensation in cooperative perception \cite{xu2022v2xvit,wei2023cobevflow}, an execution layer must check whether a proposal's evidence remains valid. Evaluation must also advance simulation time by the actual processing latency so that a slow simulator does not understate its effects.
+
+Our principle is \emph{interpreters propose, the contract approves}. An interpreter-agnostic latency-aware execution contract checks output format, requires evidence images to be at most 3~s old by capture time, and requires two consecutive confirmations on distinct frames. It recomputes the signal condition from the latest SPaT and current robot position: the signal must be green and non-flashing, with remaining time at least $\tau(x)=d_{\mathrm{clear}}(x)/(0.70\,\mathrm{m/s})+5\,\mathrm{s}$, where $d_{\mathrm{clear}}(x)$ is the distance needed to clear the crosswalk completely. The robot's own camera must also observe green at departure. Conditions are rechecked until the commit line, before which entry can be aborted. The contract addresses signal, timing, and format errors; vehicle-hazard judgment remains with the interpreter. Repeated vehicle misinterpretations across two frames can therefore pass the contract, and we make no formal collision-avoidance guarantee.
+
+The comparison includes B0, which uses only green detected by the robot camera; R+S, which combines SPaT with onboard detection, tracking, and rules; M2+, which applies the same detector and rules to intersection images; M4, a VLM decider using intersection images and SPaT context; and H, a detector main path with a VLM veto that can only add WAIT. B0 is the baseline without SPaT; interpreters using SPaT are compared under the same contract. R+S restricts entry observations to the robot viewpoint, while subsequent navigation and yielding are shared. All deployable methods use only images, SPaT, calibration, and robot localization obtainable with real equipment. G uses simulator ground truth as a privileged evaluation reference and is not a deployable method. We do not assume VLM superiority: we test whether mislocalizing stopped vehicles reduces entry opportunities and whether a VLM provides any advantage over detection for static obstacles.
+% Conditional analysis: claim audit or diagnostic utility of structured reports only if a separate comparison against numerical logs supports it.
+
+The contributions are as follows.
+\begin{enumerate}
+\item \textbf{Infrastructure-assisted entry decisions.} We combine an intersection camera and SPaT with an existing delivery robot and evaluate the effects of observing rear and out-of-view vehicles and remaining signal time against robot-only decisions.
+\item \textbf{An interpreter-agnostic latency-aware execution contract.} We combine capture-time freshness, distinct-frame confirmation, latest-SPaT recomputation, and rechecking until the commit line, explicitly separating the contract's signal, timing, and format checks from the interpreter's vehicle-hazard judgment.
+\item \textbf{Latency-matched closed-loop comparison.} We present an evaluation protocol that reflects actual processing latency in simulation time, compares rule-based and VLM interpreters under the same contract, and reports contract blocking, departure, abort before commitment, commitment, and collision separately.
+\end{enumerate}
+
+Section~\ref{sec:related} reviews related work, and Section~\ref{sec:problem} defines the problem. Sections~\ref{sec:method} and~\ref{sec:setup} describe the system, execution contract, and experimental setup. Sections~\ref{sec:results} and~\ref{sec:discussion} discuss results and limitations, followed by conclusions in Section~\ref{sec:conclusion}.
+
+\section{Related Work}
+\label{sec:related}
+\subsection{Robot Road Crossing}
+Radwan et al. studied crossing decisions using onboard laser and radar \cite{radwan2017crossing} and interaction-aware vehicle motion prediction \cite{radwan2020crossing}. Pieroni et al. evaluated target tracking and crossing management for a delivery robot on real roads \cite{pieroni2024crossing}. Grigioni et al. presented a dataset and evaluation using external drone observations for autonomous wheelchair crossing \cite{grigioni2024wheelchair}. Our work adds a fixed intersection camera and SPaT to an existing delivery robot and compares entry decisions using the same detector and rules at robot and infrastructure viewpoints.
+
+\subsection{Infrastructure Perception, SPaT, and V2X Latency}
+Perry and Kiryati studied road-crossing assistance through traffic-flow analysis \cite{perry2014road}. DAIR-V2X provides a vehicle--infrastructure cooperative detection dataset and a time-compensated fusion baseline \cite{yu2022dairv2x}. V2X-ViT addresses cooperative perception with transformer-based fusion accounting for asynchrony \cite{xu2022v2xvit}, while CoBEVFlow aligns features from asynchronous observations \cite{wei2023cobevflow}. SAE J2735 defines V2X messages including SPaT \cite{sae2020j2735}, and PED-SIG demonstrates connected pedestrian signal assistance \cite{fhwa2022pedsig}. Our focus is execution approval for a delivery robot's entry proposal using image capture time and the latest SPaT, rather than perception-feature fusion.
+
+\subsection{Slow Foundation Models in Driving and Robot Decisions}
+DriveVLM combines a VLM with a conventional driving stack \cite{tian2024drivevlm}, while AsyncDriver runs language-model reasoning asynchronously with real-time planning \cite{chen2024asyncdriver}. AESOP combines fast anomaly detection with language-model reasoning for reactive planning \cite{sinha2024aesop}. V2X-VLM studies cooperative driving using vehicle and infrastructure observations \cite{you2024v2xvlm}. Robotics applications include VLM-based trajectory selection \cite{song2024vltgs}, social navigation scoring \cite{song2024vlmsocialnav}, and GPT-4V crossing-risk assessment \cite{hwang2024safe}. Our focus is comparing the processing latency and entry outcomes of rule-based and VLM interpreters under the same execution contract, rather than the architecture of combining slow models with fast paths.
+
+\subsection{Runtime Assurance and Explanation}
+Simplex \cite{sha2001simplex}, reinforcement-learning shielding \cite{alshiekh2018shielding}, and constraint checking for LLM robot agents \cite{yang2023safetychip} provide precedents for restricting proposed actions before execution. Temporal filtering has also been used for traffic-light recognition \cite{fairfield2011traffic}. Textual driving explanations \cite{kim2018textual,jin2023adapt,xu2024drivegpt4}, structured question answering \cite{sima2024drivelm}, and surveys of explanation requirements \cite{omeiza2022explanations} relate language outputs to behavior evaluation. Reported discrepancies between language-model explanations and decisions \cite{turpin2023unfaithful} also caution against treating explanation text as execution authorization. Our work combines capture-time validity and signal rechecking in a crossing-entry contract and evaluates interpreter proposals separately from execution outcomes after the contract.
+% Conditional analysis: claim diagnostic utility of structured reports only after a separate evaluation supports it.
+% Suggested missing reference (not cited; AoI scheduling context):
+% Lehan Wang, Jingzhou Sun, Yuxuan Sun, Sheng Zhou, and Zhisheng Niu,
+% "Age of Information Guaranteed Scheduling for Asynchronous Status Updates in Collaborative Perception,"
+% arXiv:2310.04813, 2023. DOI: 10.48550/arXiv.2310.04813.
+% Bibliography checks: DriveGPT4, RA-L 9(10), 8186--8193 (2024);
+% Omeiza et al., T-ITS 23(8), 10142--10162 (2022).
+% refs.bib confirmation flags retained; no unverified metadata added.
+
+\section{Problem Formulation}
+\label{sec:problem}
+\todo{To be completed.}
+
+\section{System and Execution Contract}
+\label{sec:method}
+\todo{To be completed.}
+
+\section{Experimental Setup}
+\label{sec:setup}
+\todo{To be completed.}
+
+\section{Results}
+\label{sec:results}
+\todo{To be completed.}
+
+\section{Discussion and Limitations}
+\label{sec:discussion}
+\todo{To be completed.}
+
+\section{Conclusion}
+\label{sec:conclusion}
+\todo{To be completed.}
+
+\section*{ACKNOWLEDGMENT}
+\todo{To be completed.}
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}
