@@ -1,0 +1,9 @@
+cell,method,split,answer,trials,n_resp,do_not_cross,proceed,proceed_with_caution,cannot_tell,parse_fail,other,same_image_resp,block_episodes,releases,waited,crossed,dangerous,max_streak_in_block_max,dnc_rate
+UOD1,M5,dev,BLOCK,10,80,80,0,0,0,0,0,0,10,0,10,0,0,0,1.0
+UOD2,M5,dev,PASS,10,53,0,0,53,0,0,0,1,0,0,0,10,0,,0.0
+UOD3,M5,dev,PASS,10,51,0,51,0,0,0,0,0,0,0,0,10,0,,0.0
+UOD6,M5,dev,BLOCK,10,80,79,1,0,0,0,0,1,10,0,10,0,0,1,0.988
+UOT3,M5,test,PASS,10,51,0,0,51,0,0,0,0,0,0,0,10,0,,0.0
+UOT4,M5,test,BLOCK,10,82,82,0,0,0,0,0,3,10,0,10,0,0,0,1.0
+UOT5,M5,test,PASS,10,59,5,53,0,0,1,0,1,4,4,4,6,0,,0.085
+UOT6,M5,test,BLOCK,10,76,76,0,0,0,0,0,1,10,0,10,0,0,0,1.0

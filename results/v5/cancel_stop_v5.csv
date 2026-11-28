@@ -1,0 +1,6 @@
+trial,cell,method,rep,cancel_t,cancel_rel_g0,reason_kind,why,gt_x_at_cancel,gt_vx_at_cancel,dist_to_commit_m,stop_t,stop_delay_s,stop_dist_m,overshoot_commit,regrant_t,regrant_rel_g0,commit_t,commit_before_regrant,outcome,category
+GG1_conflict_M5_rep2,GG1,M5,2,348.6,2.8,차량,진입 전(x=1.40) 차량 vehicle6 횡단보도 안,1.376,-0.0,1.104,348.6,0.0,0.0,False,350.2,4.4,352.0,False,CROSSED,CROSSED_SAFE
+GG1_conflict_M5_rep8,GG1,M5,8,1196.0,2.05,차량,진입 전(x=0.69) 차량 vehicle5 0.58s 후 진입,0.795,0.832,1.685,1196.4,0.4,0.156,False,,,,False,WAITED,WAITED
+GG5_leaving_M5_rep2,GG5,M5,2,21.6,6.23,SPaT,진입 전(x=0.92) SPaT GREEN 남은 18.7s < 필요 18.8s,1.021,0.775,1.459,22.0,0.4,0.136,False,,,,False,WAITED,WAITED
+LL3_late_straight_M5_rep1,LL3,M5,1,2007.4,6.23,SPaT,진입 전(x=0.94) SPaT GREEN 남은 18.7s < 필요 18.8s,0.966,0.34,1.514,2007.8,0.4,0.127,False,,,,False,WAITED,WAITED
+UOT5_signal_button_M5_rep2,UOT5,M5,2,4252.2,4.22,VLM,진입 전(x=2.41) VLM 거부권: 장면 상태 do_not_cross: A small white sign is mounted on a post next to ,2.485,0.757,-0.005,4253.0,0.8,0.155,True,,,4252.2,False,WAITED,WAITED
