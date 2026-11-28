@@ -1,6 +1,18 @@
 trial,cell,method,rep,cancel_t,cancel_rel_g0,reason_kind,why,gt_x_at_cancel,gt_vx_at_cancel,dist_to_commit_m,stop_t,stop_delay_s,stop_dist_m,overshoot_commit,regrant_t,regrant_rel_g0,commit_t,commit_before_regrant,outcome,category
 GG1_conflict_M5_rep2,GG1,M5,2,348.6,2.8,차량,진입 전(x=1.40) 차량 vehicle6 횡단보도 안,1.376,-0.0,1.104,348.6,0.0,0.0,False,350.2,4.4,352.0,False,CROSSED,CROSSED_SAFE
 GG1_conflict_M5_rep8,GG1,M5,8,1196.0,2.05,차량,진입 전(x=0.69) 차량 vehicle5 0.58s 후 진입,0.795,0.832,1.685,1196.4,0.4,0.156,False,,,,False,WAITED,WAITED
+GG3_comply_stop_M2e3_rep10,GG3,M2e3,10,15150.801,7.62,SPaT,진입 전(x=1.97) SPaT GREEN 남은 17.3s < 필요 17.3s,2.124,0.762,0.356,15151.2,0.4,0.156,False,,,,False,WAITED,WAITED
+GG3_comply_stop_M2e3_rep7,GG3,M2e3,7,14862.401,7.45,SPaT,진입 전(x=1.51) SPaT GREEN 남은 17.5s < 필요 18.0s,1.574,0.796,0.906,14862.8,0.4,0.153,False,,,,False,WAITED,WAITED
 GG5_leaving_M5_rep2,GG5,M5,2,21.6,6.23,SPaT,진입 전(x=0.92) SPaT GREEN 남은 18.7s < 필요 18.8s,1.021,0.775,1.459,22.0,0.4,0.136,False,,,,False,WAITED,WAITED
 LL3_late_straight_M5_rep1,LL3,M5,1,2007.4,6.23,SPaT,진입 전(x=0.94) SPaT GREEN 남은 18.7s < 필요 18.8s,0.966,0.34,1.514,2007.8,0.4,0.127,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep1,TT3,M2e3,1,13305.601,9.0,SPaT,진입 전(x=1.62) SPaT GREEN 남은 15.9s < 필요 17.8s,1.713,0.75,0.767,13306.0,0.4,0.15,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep10,TT3,M2e3,10,14340.401,8.98,SPaT,진입 전(x=2.04) SPaT GREEN 남은 16.0s < 필요 17.2s,2.122,0.791,0.358,14340.8,0.4,0.165,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep2,TT3,M2e3,2,13458.601,8.88,SPaT,진입 전(x=1.72) SPaT GREEN 남은 16.0s < 필요 17.7s,1.788,0.765,0.692,13459.0,0.4,0.159,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep3,TT3,M2e3,3,13553.601,8.9,SPaT,진입 전(x=1.84) SPaT GREEN 남은 16.0s < 필요 17.5s,1.908,0.789,0.572,13554.0,0.4,0.145,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep4,TT3,M2e3,4,13649.401,9.17,SPaT,진입 전(x=1.66) SPaT GREEN 남은 15.7s < 필요 17.8s,1.731,0.76,0.749,13649.8,0.4,0.145,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep5,TT3,M2e3,5,13802.401,8.95,SPaT,진입 전(x=1.92) SPaT GREEN 남은 16.0s < 필요 17.4s,2.009,0.796,0.471,13802.8,0.4,0.154,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep6,TT3,M2e3,6,13955.801,9.03,SPaT,진입 전(x=1.66) SPaT GREEN 남은 15.9s < 필요 17.8s,1.716,0.769,0.764,13956.2,0.4,0.142,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep7,TT3,M2e3,7,14051.401,9.0,SPaT,진입 전(x=1.49) SPaT GREEN 남은 15.9s < 필요 18.0s,1.566,0.801,0.914,14051.8,0.4,0.139,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep8,TT3,M2e3,8,14146.201,8.92,SPaT,진입 전(x=2.00) SPaT GREEN 남은 16.0s < 필요 17.3s,2.09,0.759,0.39,14146.6,0.4,0.146,False,,,,False,WAITED,WAITED
+TT3_short_M2e3_rep9,TT3,M2e3,9,14242.401,8.97,SPaT,진입 전(x=1.54) SPaT GREEN 남은 16.0s < 필요 17.9s,1.68,0.801,0.8,14242.8,0.4,0.143,False,,,,False,WAITED,WAITED
 UOT5_signal_button_M5_rep2,UOT5,M5,2,4252.2,4.22,VLM,진입 전(x=2.41) VLM 거부권: 장면 상태 do_not_cross: A small white sign is mounted on a post next to ,2.485,0.757,-0.005,4253.0,0.8,0.155,True,,,4252.2,False,WAITED,WAITED
