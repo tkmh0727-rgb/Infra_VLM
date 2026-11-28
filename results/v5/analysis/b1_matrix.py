@@ -36,6 +36,13 @@ def main():
     excluded = [r for r in rows if not r["valid"]]
     # 참조 G: (cell, rep) -> row
     gref = {(r["cell"], r["rep"]): r for r in valid if r["method"] == "G"}
+    # v5처럼 참조 G가 없는 셀은 v4의 참조 G(같은 pair_seed = 같은 셀·rep)를 빌려 놓친 기회를 센다
+    ref_csv = os.path.join(OUT, "trials_v4_scored.csv")
+    if a.tag != "v4" and os.path.exists(ref_csv):
+        import csv as _csv
+        for r in _csv.DictReader(open(ref_csv, encoding="utf-8")):
+            if r["method"] == "G" and (r["cell"], int(r["rep"])) not in gref:
+                gref[(r["cell"], int(r["rep"]))] = dict(safe_entry=(r["safe_entry"] == "True"), from_v4=True)
     for r in valid:
         g = gref.get((r["cell"], r["rep"]))
         r["ref_safe_entry"] = None if g is None else g["safe_entry"]
