@@ -604,6 +604,8 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             dcfg = common.get("det_server") or {}
             if mcfg["perception"] in ("det", "robot_det") and dcfg.get("host"):  # 원격 검출 서버 (scenarios/det_server.py)
                 pparams.setdefault("server_url", f"http://{dcfg['host']}:{dcfg.get('port', 8090)}/detect")
+            if mcfg["perception"] in ("det", "robot_det") and dcfg.get("fixed_latency_s"):  # v6: sim 기준 고정 검출 지연
+                pparams.setdefault("fixed_latency_s", dcfg["fixed_latency_s"])
             env["PERCEPTION_ARGS"] = " ".join(f"-p {k}:={cm_param(v)}" for k, v in pparams.items())
             if mcfg["perception"] == "det" and common.get("vlm_server", {}).get("host", "127.0.0.1") \
                     in ("127.0.0.1", "localhost"):  # 8 GB GPU에 Isaac + 검출기 + VLM 서버가 같이 안 들어감
@@ -634,6 +636,8 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
             dcfg = common.get("det_server") or {}
             if dcfg.get("host"):
                 env["YIELD_PERCEPTION_ARGS"] = f"-p server_url:=http://{dcfg['host']}:{dcfg.get('port', 8090)}/detect"
+            if dcfg.get("fixed_latency_s"):
+                env["YIELD_PERCEPTION_ARGS"] = (env.get("YIELD_PERCEPTION_ARGS", "") + f" -p fixed_latency_s:={dcfg['fixed_latency_s']}").strip()
         elif "yield_source" not in mcfg:
             cm_args += ["-p", "yield_source:=none"]
         def start_launcher(mode):
@@ -796,6 +800,11 @@ def run_trial(scenario_path, value, method, rep=1, viz=False, results_root=None,
                                                      t_rec_wall, t_end_wall, float(m.group(1)) if m else None))
         except Exception as e:  # noqa: BLE001
             log(f"rtf/cancel 요약 실패: {e!r}")
+        # v6: 검출 노드 지연·주기 요약 (logs/perception[_yield]/detections.jsonl)
+        for sub, key in (("perception", "det"), ("perception_yield", "det_yield")):
+            dsum = summarize_detector(os.path.join(out, "logs", sub, "detections.jsonl"))
+            if dsum:
+                result[key] = dsum
         # 진입 확정 시점 채점 (decision_correct는 셀 고정 정답 기준이라 비교용으로 유지): 진입을 확정했으면 그 순간의
         # P∧C가 참이어야 맞음. C를 모르면(정답 위험 정보 없음) P만으로는 채점하지 않음. 진입하지 않은 시험은 None
         # (놓친 진입은 decision_correct로 봄)
@@ -867,6 +876,37 @@ def pet(occ):
     if v[0] <= r[1] and r[0] <= v[1]:
         return 0.0
     return round(r[0] - v[1] if v[1] < r[0] else v[0] - r[1], 2)
+
+
+def summarize_detector(path):
+    """v6. 검출기 로그의 프레임 수, 검출 주기(sim, 영상 시각 차분) p50/최대, 벽시계 지연 p50/최대, sim 반영 지연 p50,
+    상한(max_latency_s) 도달 수, 고정 지연값, 고정 지연 초과(overrun) 수, 상충 보고 수, 확정 트랙(hazard.vehicles 비어 있지 않음) 프레임 수."""
+    import statistics
+    if not os.path.exists(path):
+        return None
+    fr = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                fr.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    if len(fr) < 2:
+        return {"n_frames": len(fr)}
+    st = [x["image_stamp_s"] for x in fr]
+    per = [b - a for a, b in zip(st, st[1:]) if b > a]
+    hz = [x.get("hazard") or {} for x in fr]
+    lat = [h["latency_s"] for h in hz if h.get("latency_s") is not None]
+    lros = [h["latency_ros_s"] for h in hz if h.get("latency_ros_s") is not None]
+    return {"n_frames": len(fr), "period_sim_p50_s": round(statistics.median(per), 3) if per else None,
+            "period_sim_max_s": round(max(per), 3) if per else None,
+            "latency_wall_p50_s": round(statistics.median(lat), 3) if lat else None, "latency_wall_max_s": round(max(lat), 3) if lat else None,
+            "latency_sim_p50_s": round(statistics.median(lros), 3) if lros else None,
+            "n_latency_clamped": sum(1 for h in hz if h.get("latency_clamped")),
+            "fixed_latency_s": next((h.get("latency_fixed_s") for h in hz if h.get("latency_fixed_s") is not None), 0.0),
+            "n_latency_overrun": sum(1 for h in hz if h.get("latency_overrun")),
+            "n_conflict": sum(1 for h in hz if h.get("crosswalk_conflict")),
+            "n_frames_with_tracks": sum(1 for h in hz if h.get("vehicles"))}
 
 
 def summarize_rtf_and_cancels(ts_path, ev_path, t_rec_wall, t_end_wall, commit_x):

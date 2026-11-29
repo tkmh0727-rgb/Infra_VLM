@@ -63,30 +63,41 @@ def detection_to_ground(cal, box, depth_m=0.0):
 # ---------- 추적 ----------
 
 class Tracker:
-    def __init__(self, gate_m=2.5, max_age_s=1.0, min_hits=2, vel_alpha=0.4):
+    def __init__(self, gate_m=2.5, max_age_s=1.0, min_hits=2, vel_alpha=0.4, v_max_mps=16.7):
+        """v_max_mps (2026-11-29, v6): 속도를 아직 모르는 트랙(검출 1회)의 연관 문턱을 gate_m + v_max_mps × Δt로 넓힌다.
+        v4/v5까지는 새 트랙을 속도 0으로 예측해 문턱이 gate_m 고정이었고, 차량 속도 × 검출 주기 > gate_m(예: 6 m/s × 0.5 s)이면
+        트랙이 확정(min_hits)되지 않아 상충 보고가 나오지 않았다 (results/v5/tracker_gate_v4v5.md). 0이면 예전 동작.
+        첫 연관에서는 속도를 차분값으로 바로 초기화(지수평균 없이)해 두 번째 예측부터 gate_m 안에 들도록 한다."""
         self.gate, self.max_age, self.min_hits, self.alpha = gate_m, max_age_s, min_hits, vel_alpha
+        self.v_max = v_max_mps
         self.tracks = []
         self.next_id = 1
+
+    def gate_for(self, tr, dt):
+        """트랙의 연관 문턱: 속도 추정이 없는 트랙(검출 1회)은 gate + v_max × Δt, 그 뒤는 gate."""
+        return self.gate + (self.v_max * dt if tr["hits"] < 2 else 0.0)
 
     def update(self, t, dets):
         """dets: [(cls, x, y, score)] (map 좌표). 반환: 확인된 트랙 목록."""
         for tr in self.tracks:  # 예측 위치
             dt = t - tr["t"]
             tr["px"], tr["py"] = tr["x"] + tr["vx"] * dt, tr["y"] + tr["vy"] * dt
+            tr["gate"] = self.gate_for(tr, dt)
         pairs = sorted(((math.hypot(tr["px"] - x, tr["py"] - y), i, j)
                         for i, tr in enumerate(self.tracks) for j, (c, x, y, _) in enumerate(dets)
                         if tr["cls"] == c), key=lambda p: p[0])
         used_t, used_d = set(), set()
         for d, i, j in pairs:
-            if d > self.gate or i in used_t or j in used_d:
+            if d > self.tracks[i]["gate"] or i in used_t or j in used_d:
                 continue
             used_t.add(i)
             used_d.add(j)
             tr, (_, x, y, s) = self.tracks[i], dets[j]
             dt = t - tr["t"]
             if dt > 1e-3:
-                tr["vx"] = (1 - self.alpha) * tr["vx"] + self.alpha * (x - tr["x"]) / dt
-                tr["vy"] = (1 - self.alpha) * tr["vy"] + self.alpha * (y - tr["y"]) / dt
+                a = 1.0 if tr["hits"] < 2 else self.alpha   # 첫 연관: 속도 초기화
+                tr["vx"] = (1 - a) * tr["vx"] + a * (x - tr["x"]) / dt
+                tr["vy"] = (1 - a) * tr["vy"] + a * (y - tr["y"]) / dt
             tr.update(x=x, y=y, t=t, hits=tr["hits"] + 1, score=s)
         for j, (c, x, y, s) in enumerate(dets):
             if j not in used_d:

@@ -101,6 +101,10 @@ class InfraDetector(Node):
         # 생겼다 (단독 M2: 중앙값 0.22 s, 최대 0.41 s). 시험 장비의 경합이지 방식의 성질이 아니므로 재현 지연을 이 값으로
         # 자르고 hazard에 latency_clamped로 표시한다 (0이면 안 자름). M2 단독에서는 걸리지 않아 모든 방식에 같은 값
         p("max_latency_s", 1.0)
+        # 2026-11-29 (v6): 검출 지연을 sim 기준 고정값으로 재현 (0이면 실제 벽시계 지연). 원격 서버 속도가 캠페인마다 달라
+        # (v4 0.47 s, v5 0.60 s, 급등 1.0 s+) 검출 주기가 추적기 문턱을 넘나드는 교란을 막는다. 실제 지연은 latency_s에 그대로 기록
+        p("fixed_latency_s", 0.0)
+        p("track_v_max_mps", 16.7)         # 추적기 미확정 트랙 연관 문턱 gate + v_max × Δt (60 km/h). 0이면 v4/v5 동작
         g = lambda n: self.get_parameter(n).value
 
         imap = yaml.safe_load(open(os.path.expanduser(g("intersection_map")), encoding="utf-8"))
@@ -123,7 +127,7 @@ class InfraDetector(Node):
         TransformListener(self.tf, self)
         self.lock = threading.Lock()
         self.image = None
-        self.tracker = ip.Tracker()
+        self.tracker = ip.Tracker(v_max_mps=float(g("track_v_max_mps")))
         self.latest = None               # 마지막 판정 메시지
         self.first_stamp = None
         self.create_subscription(Image, g("image_topic"), self.on_image, qos_profile_sensor_data)
@@ -404,9 +408,14 @@ class InfraDetector(Node):
             clamped = bool(cap and latency > cap)
             if clamped:
                 self.get_logger().warn(f"검출 지연 {latency:.2f} s > 상한 {cap:.1f} s (공유 GPU 경합) -> 상한으로 재현")
-            t_pub = self.hold_latency(min(latency, cap) if clamped else latency, t0_ros)
+            fixed = float(g("fixed_latency_s"))
+            if fixed > 0:                 # sim 기준 고정 지연 (벽시계 추론 중 sim이 fixed보다 더 지났으면 overrun으로 표시)
+                t_pub = self.hold_latency(fixed, t0_ros)
+            else:
+                t_pub = self.hold_latency(min(latency, cap) if clamped else latency, t0_ros)
             h.update(source="robot_det" if self.robot_view else "det", image_stamp_s=round(stamp, 3), latency_s=round(latency, 3),
-                     latency_ros_s=round(t_pub - t0_ros, 3), latency_clamped=clamped)
+                     latency_ros_s=round(t_pub - t0_ros, 3), latency_clamped=clamped, latency_fixed_s=fixed,
+                     latency_overrun=bool(fixed > 0 and t_pub - t0_ros > fixed + 0.05))
             if self.first_stamp is None:
                 self.first_stamp = stamp
             if stamp - self.first_stamp >= g("warmup_s"):

@@ -47,6 +47,9 @@ det_server:
   # 이 PC(8 GB)에서는 Isaac 시험 중 GPU가 모자라 VLM 서버와 같은 원격 GPU PC에 두는 것을 전제로 함.
   host: 143.248.187.27   # 원격 GPU PC (Windows, RTX 5070)
   port: 8090
+  # 2026-11-29 (v6): 검출 지연을 sim 기준 고정값으로 재현. 서버 속도가 캠페인마다 달라(v4 0.47 s, v5 0.60 s) 검출 주기 × 차량 속도가
+  # 추적기 연관 문턱을 넘나드는 교란이 있었음 (results/v5/tracker_gate_v4v5.md). 0 또는 삭제하면 실제 벽시계 지연
+  fixed_latency_s: 0.6
 
 yield_perception:
   # 횡단 중 양보 입력 (모든 방법 공통, 2026-11-06). 실제 로봇에서도 쓸 수 있는 인프라 검출·추적 결과만 쓴다
