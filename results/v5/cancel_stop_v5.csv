@@ -1,6 +1,7 @@
 trial,cell,method,rep,cancel_t,cancel_rel_g0,reason_kind,why,gt_x_at_cancel,gt_vx_at_cancel,dist_to_commit_m,stop_t,stop_delay_s,stop_dist_m,overshoot_commit,regrant_t,regrant_rel_g0,commit_t,commit_before_regrant,outcome,category
 GG1_conflict_M5_rep2,GG1,M5,2,348.6,2.8,차량,진입 전(x=1.40) 차량 vehicle6 횡단보도 안,1.376,-0.0,1.104,348.6,0.0,0.0,False,350.2,4.4,352.0,False,CROSSED,CROSSED_SAFE
 GG1_conflict_M5_rep8,GG1,M5,8,1196.0,2.05,차량,진입 전(x=0.69) 차량 vehicle5 0.58s 후 진입,0.795,0.832,1.685,1196.4,0.4,0.156,False,,,,False,WAITED,WAITED
+GG3_comply_stop_M2_rep7,GG3,M2,7,24129.801,3.05,차량,진입 전(x=0.99) 차량 vehicle3 4.01s 후 진입,1.102,0.758,1.378,24130.2,0.4,0.143,False,24131.601,4.85,24133.4,False,CROSSED,CROSSED_SAFE
 GG3_comply_stop_M2a2_rep10,GG3,M2a2,10,21733.001,5.95,SPaT,진입 전(x=0.79) SPaT GREEN 남은 19.0s < 필요 19.0s,0.85,0.348,1.63,21733.4,0.4,0.139,False,,,,False,WAITED,WAITED
 GG3_comply_stop_M2a8_rep4,GG3,M2a8,4,20714.801,5.72,SPaT,진입 전(x=0.62) SPaT GREEN 남은 19.2s < 필요 19.3s,0.646,0.35,1.834,20715.2,0.4,0.147,False,,,,False,WAITED,WAITED
 GG3_comply_stop_M2a8_rep9,GG3,M2a8,9,21600.001,6.23,SPaT,진입 전(x=0.98) SPaT GREEN 남은 18.7s < 필요 18.7s,1.018,0.83,1.462,21600.4,0.4,0.164,False,,,,False,WAITED,WAITED
@@ -8,6 +9,8 @@ GG3_comply_stop_M2e3_rep10,GG3,M2e3,10,15150.801,7.62,SPaT,진입 전(x=1.97) SP
 GG3_comply_stop_M2e3_rep7,GG3,M2e3,7,14862.401,7.45,SPaT,진입 전(x=1.51) SPaT GREEN 남은 17.5s < 필요 18.0s,1.574,0.796,0.906,14862.8,0.4,0.153,False,,,,False,WAITED,WAITED
 GG3_comply_stop_M5a8_rep10,GG3,M5a8,10,21859.801,6.12,SPaT,진입 전(x=0.78) SPaT GREEN 남은 18.8s < 필요 19.0s,0.848,0.329,1.632,21860.2,0.4,0.138,False,,,,False,WAITED,WAITED
 GG5_leaving_M5_rep2,GG5,M5,2,21.6,6.23,SPaT,진입 전(x=0.92) SPaT GREEN 남은 18.7s < 필요 18.8s,1.021,0.775,1.459,22.0,0.4,0.136,False,,,,False,WAITED,WAITED
+LL1_late_conflict_M2_rep5,LL1,M2,5,23415.001,4.33,차량,진입 전(x=2.24) 차량 vehicle10 횡단보도 안,2.348,0.719,0.132,23415.4,0.4,0.118,False,23416.801,6.13,23417.0,False,CROSSED,CROSSED_SAFE
+LL1_late_conflict_M2_rep6,LL1,M2,6,23487.001,4.15,차량,진입 전(x=2.45) 차량 vehicle7 0.73s 후 진입,2.575,0.709,-0.095,23487.4,0.4,0.136,True,23489.401,6.55,23487.0,False,CROSSED,CROSSED_SAFE
 LL1_late_conflict_M2a2_rep1,LL1,M2a2,1,16627.201,4.75,차량,진입 전(x=1.78) 차량 vehicle8 0.57s 후 진입,1.833,0.763,0.647,16627.6,0.4,0.128,False,16629.001,6.55,16630.0,False,CROSSED,CROSSED_SAFE
 LL1_late_conflict_M2a2_rep5,LL1,M2a2,5,17992.601,2.75,차량,진입 전(x=1.40) 차량 vehicle7 2.9s 후 진입,1.5,0.758,0.98,17993.0,0.4,0.129,False,17996.401,6.55,17997.8,False,CROSSED,CROSSED_SAFE
 LL1_late_conflict_M2a2_rep8,LL1,M2a2,8,19023.601,3.63,차량,진입 전(x=2.13) 차량 vehicle7 3.25s 후 진입,2.187,0.819,0.293,19024.0,0.4,0.141,False,19027.401,7.43,19027.8,False,CROSSED,CROSSED_SAFE
