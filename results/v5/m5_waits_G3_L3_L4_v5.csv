@@ -1,6 +1,7 @@
 trial,cell,rep,cause,det_release_rel_g0,last_P_true_rel_g0,veto_hazard_ticks,veto_only_ticks,veto_missing_ticks,p_and_clear_ticks,n_go,n_cancel
 GG3_comply_stop_M5_rep1,GG3,1,의미 채널 단독 차단 5틱(1.0s) 뒤 시간 조건 실패,3.72,5.47,66,5,0,5,0,0
 GG3_comply_stop_M5_rep10,GG3,10,의미 채널 단독 차단 4틱(0.8s) 뒤 시간 조건 실패,4.32,5.82,66,4,0,4,0,0
+GG3_comply_stop_M5_rep2,GG3,2,의미 채널 단독 차단 7틱(1.4s) 뒤 시간 조건 실패,3.77,5.92,45,7,0,7,0,0
 GG3_comply_stop_M5_rep3,GG3,3,의미 채널 단독 차단 12틱(2.4s) 뒤 시간 조건 실패,2.77,5.87,54,12,0,12,0,0
 GG3_comply_stop_M5_rep4,GG3,4,의미 채널 단독 차단 4틱(0.8s) 뒤 시간 조건 실패,4.3,5.72,64,4,0,4,0,0
 GG3_comply_stop_M5_rep5,GG3,5,의미 채널 단독 차단 7틱(1.4s) 뒤 시간 조건 실패,3.65,6.2,51,7,0,7,0,0

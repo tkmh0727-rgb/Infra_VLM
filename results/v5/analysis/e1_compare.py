@@ -47,19 +47,20 @@ def main():
     # 2) M2 vs M2nr (v5 M2nr vs v4 M2, 같은 rep)
     rows = []
     for c in cells:
-        m2 = a4.get((c, "M2")); nr = a5.get((c, "M2nr"))
+        m2 = a4.get((c, "M2")); m25 = a5.get((c, "M2")); nr = a5.get((c, "M2nr"))
         if nr:
-            rows.append(dict(cell=c, M2_v4=fmt(m2), M2nr_v5=fmt(nr), cancels_M2=m2["cancels_pre"] if m2 else None, cancels_M2nr=nr["cancels_pre"],
-                             go_then_no_entry_M2=m2["go_then_no_entry"] if m2 else None, go_then_no_entry_M2nr=nr["go_then_no_entry"], entry_M2=m2["entry_median"] if m2 else None, entry_M2nr=nr["entry_median"]))
-    md.append(md_table(rows, ["cell", "M2_v4", "M2nr_v5", "cancels_M2", "cancels_M2nr", "go_then_no_entry_M2", "go_then_no_entry_M2nr", "entry_M2", "entry_M2nr"], "2. 재검사 절제: M2 (v4) vs M2nr (v5)"))
+            rows.append(dict(cell=c, M2_v4=fmt(m2), M2_v5=fmt(m25), M2nr_v5=fmt(nr), cancels_M2_v4=m2["cancels_pre"] if m2 else None, cancels_M2_v5=m25["cancels_pre"] if m25 else None, cancels_M2nr=nr["cancels_pre"],
+                             entry_M2_v4=m2["entry_median"] if m2 else None, entry_M2_v5=m25["entry_median"] if m25 else None, entry_M2nr=nr["entry_median"]))
+    md.append(md_table(rows, ["cell", "M2_v4", "M2_v5", "M2nr_v5", "cancels_M2_v4", "cancels_M2_v5", "cancels_M2nr", "entry_M2_v4", "entry_M2_v5", "entry_M2nr"],
+                       "2. 재검사 절제: M2 (v4, 검출 지연 0.47 s) / M2 (v5 대조군, 0.60 s) vs M2nr (v5)"))
     # 3) 유효 기간 민감도
     rows = []
     for c in ("LL1", "LL2", "GG3"):
         for base in ("M2", "M5"):
             r = dict(cell=c, base=base)
-            r["age2"] = fmt(a5.get((c, base + "a2"))); r["age4_v4"] = fmt(a4.get((c, base))); r["age4_v5"] = fmt(a5.get((c, base))) if base == "M5" else "–"; r["age8"] = fmt(a5.get((c, base + "a8")))
+            r["age2"] = fmt(a5.get((c, base + "a2"))); r["age4_v4"] = fmt(a4.get((c, base))); r["age4_v5"] = fmt(a5.get((c, base))); r["age8"] = fmt(a5.get((c, base + "a8")))
             rows.append(r)
-    md.append(md_table(rows, ["cell", "base", "age2", "age4_v4", "age4_v5", "age8"], "3. 검출 유효 기간 2 / 4 / 8 s"))
+    md.append(md_table(rows, ["cell", "base", "age2", "age4_v4", "age4_v5", "age8"], "3. 검출 유효 기간 2 / 4 / 8 s (age4_v5 = v5 대조군 M2 / v5 M5)"))
     # 4) M0 vs M0p
     rows = [dict(cell=c, M0_v4=fmt(a4.get((c, "M0"))), M0p_v5=fmt(a5.get((c, "M0p"))), entry_M0=(a4.get((c, "M0")) or {}).get("entry_median"), entry_M0p=(a5.get((c, "M0p")) or {}).get("entry_median")) for c in ("TT3", "TT4", "TT5") if a5.get((c, "M0p"))]
     md.append(md_table(rows, ["cell", "M0_v4", "M0p_v5", "entry_M0", "entry_M0p"], "4. M0 vs M0p (서로 다른 영상 허가 2회 추가)"))

@@ -18,9 +18,10 @@ GG2_slow_proceed_M5_rep5,GG2,5,WAITED,WAITED,False,False,False,,0.84,5,2,6,1,0.0
 GG2_slow_proceed_M5_rep6,GG2,6,WAITED,WAITED,False,True,False,11.77,1.9,4,2,7,0,0.17,5.97,False,3.22,
 GG2_slow_proceed_M5_rep7,GG2,7,WAITED,WAITED,False,True,False,6.31,0.13,4,2,7,0,0.23,6.03,False,3.22,
 GG2_slow_proceed_M5_rep8,GG2,8,WAITED,WAITED,False,True,False,3.12,0.0,5,1,6,0,0.05,5.85,True,3.16,
+GG2_slow_proceed_M5_rep9,GG2,9,WAITED,WAITED,False,True,False,7.03,0.83,5,2,6,0,0.1,6.1,False,3.15,
 GG3_comply_stop_M5_rep1,GG3,1,WAITED,WAITED,False,True,False,13.22,0.62,4,4,7,1,0.07,5.67,False,3.13,
 GG3_comply_stop_M5_rep10,GG3,10,WAITED,WAITED,False,True,False,13.17,3.45,4,4,6,0,0.22,6.22,False,3.23,
-GG3_comply_stop_M5_rep2,GG3,2,ERROR,,False,True,False,12.87,0.22,5,3,3,0,0.17,5.97,False,3.22,
+GG3_comply_stop_M5_rep2,GG3,2,WAITED,WAITED,False,True,False,8.92,2.7,5,3,7,0,0.12,6.12,False,3.17,
 GG3_comply_stop_M5_rep3,GG3,3,WAITED,WAITED,False,True,False,10.69,1.2,4,3,7,0,0.07,6.27,False,3.15,
 GG3_comply_stop_M5_rep4,GG3,4,WAITED,WAITED,False,True,False,12.74,0.09,5,3,6,0,0.12,5.92,False,3.21,
 GG3_comply_stop_M5_rep5,GG3,5,WAITED,WAITED,False,True,False,10.17,0.68,5,3,7,0,0.2,6.4,False,3.15,
@@ -30,6 +31,7 @@ GG3_comply_stop_M5_rep8,GG3,8,WAITED,WAITED,False,True,False,13.0,0.27,5,5,6,0,0
 GG3_comply_stop_M5_rep9,GG3,9,WAITED,WAITED,False,True,False,11.12,1.13,4,2,7,0,0.1,6.1,False,3.23,
 GG4_straight_M5_rep1,GG4,1,CROSSED,CROSSED_SAFE,False,True,False,3.43,0.3,4,1,6,0,0.05,5.85,True,3.22,7.6
 GG4_straight_M5_rep10,GG4,10,WAITED,WAITED,False,True,False,10.8,1.33,4,2,7,0,0.18,6.38,False,3.24,
+GG4_straight_M5_rep2,GG4,2,WAITED,WAITED,False,True,False,11.13,1.5,4,2,7,0,0.2,5.6,False,3.15,
 GG4_straight_M5_rep3,GG4,3,WAITED,WAITED,False,False,False,,2.37,4,1,7,0,0.15,6.15,,3.23,
 GG4_straight_M5_rep4,GG4,4,CROSSED,CROSSED_SAFE,False,True,False,0.52,0.52,5,1,4,0,0.22,6.22,True,3.22,6.4
 GG4_straight_M5_rep5,GG4,5,WAITED,WAITED,False,True,False,7.08,0.7,5,3,6,0,0.08,6.28,False,3.18,
