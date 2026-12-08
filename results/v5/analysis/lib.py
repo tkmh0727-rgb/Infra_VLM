@@ -4,6 +4,7 @@ import bisect, csv, glob, json, os, statistics
 RUNS = "/media/tupa/SAMSUNG/infra_vlm_data/runs"
 V4 = os.path.join(RUNS, "2026-11-16-v4")
 V5 = os.path.join(RUNS, "2026-11-28-v5")
+V6 = os.path.join(RUNS, "2026-11-30-v6")
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(os.path.join(HERE, ".."))
 CW_X = (3.63, 9.83); CW_Y = (-1.835, 1.165)

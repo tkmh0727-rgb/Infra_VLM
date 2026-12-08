@@ -34,12 +34,13 @@ def trial_stats(d):
 
 
 def main():
-    md = ["# B9 추적기 연관 문턱 vs 검출 주기 (v4 / v5)", "",
+    md = ["# B9 추적기 연관 문턱 vs 검출 주기 (v4 / v5 / v6)", "",
+          "- v6 (2026-11-30): 미확정 트랙 문턱 2.5 + 16.7 × Δt, 첫 연관에서 속도 초기화, 검출 지연 sim 0.6 s 고정. gate_ok 열은 v4/v5의 고정 문턱 2.5 m 기준이라 v6에는 해당하지 않는다.",
           f"- infra_perception.Tracker: gate {GATE_M} m, min_hits 2, max_age 1.0 s. 새 트랙은 속도 0으로 예측하므로 **첫 두 검출 사이 이동 거리(속도 × 검출 주기)가 {GATE_M} m를 넘으면 트랙이 확정되지 않고** hazard.vehicles에 오르지 않는다.",
           "- 검출 주기(sim)는 원격 Grounding DINO 추론 시간이 그대로 반영된다(hold_latency, 상한 1.0 s). v4 캠페인 때 ≈0.5 s, v5 캠페인 때 ≈0.6–0.7 s, 일부 시험은 1.0 s(서버 일시 급등, latency_clamped).",
           "- L2(6 m/s): 6 × 0.5 = 3.0 m > 2.5 m로 v4에서도 이미 문턱 밖(간헐적 연관만). L1(≈3.7–4.3 m/s): 4 × 0.5 = 2.0 m(v4, 안) vs 4 × 0.65 = 2.6 m(v5, 밖).",
           "- any_conf = 시험 중 상충 보고가 1회라도 있었던 시험 수, conf_pre = 확정선 통과 전(또는 미진입이면 전체) 상충 보고가 있었던 시험 수. 위험 = 위험 진입 수.", ""]
-    for root, tag in ((V4, "v4"), (V5, "v5")):
+    for root, tag in ((V4, "v4"), (V5, "v5"), (V6, "v6")):
         rows = [trial_stats(d) for d in trials(root) if parse_name(d)[1] in CELLS]
         rows = [r for r in rows if r]
         agg = {}

@@ -1,0 +1,12 @@
+trial,cell,method,rep,cancel_t,cancel_rel_g0,reason_kind,why,gt_x_at_cancel,gt_vx_at_cancel,dist_to_commit_m,stop_t,stop_delay_s,stop_dist_m,overshoot_commit,regrant_t,regrant_rel_g0,commit_t,commit_before_regrant,outcome,category
+LL1_late_conflict_M1_rep10,LL1,M1,10,2790.0,4.42,차량,진입 전(x=2.48) 차량 vehicle4 횡단보도 안,2.573,0.647,-0.093,2790.8,0.8,0.144,True,2791.2,5.62,2790.0,False,CROSSED,CROSSED_SAFE
+LL2_fast_conflict_M2_rep6,LL2,M2,6,839.2,2.43,차량,진입 전(x=0.89) 차량 vehicle2 1.36s 후 진입,0.984,0.817,1.496,839.6,0.4,0.147,False,842.8,6.03,844.8,False,CROSSED,CROSSED_SAFE
+LL2_fast_conflict_M2_rep7,LL2,M2,7,1386.8,3.05,차량,진입 전(x=1.38) 차량 vehicle2 1.75s 후 진입,1.478,0.805,1.002,1387.2,0.4,0.15,False,,,,False,WAITED,WAITED
+LL2_fast_conflict_M2_rep8,LL2,M2,8,1953.6,2.62,차량,진입 전(x=0.76) 차량 vehicle1 10.06s 후 진입,0.857,0.801,1.623,1954.0,0.4,0.158,False,,,,False,WAITED,WAITED
+LL2_fast_conflict_M2a2_rep6,LL2,M2a2,6,913.2,2.42,차량,진입 전(x=1.18) 차량 vehicle2 1.26s 후 진입,1.297,0.798,1.183,913.6,0.4,0.13,False,917.0,6.22,918.6,False,CROSSED,CROSSED_SAFE
+LL2_fast_conflict_M2a2_rep7,LL2,M2a2,7,1467.2,3.18,차량,진입 전(x=1.42) 차량 vehicle2 1.58s 후 진입,1.466,0.802,1.014,1467.6,0.4,0.16,False,1470.8,6.78,1472.2,False,CROSSED,CROSSED_SAFE
+LL2_fast_conflict_M2a2_rep8,LL2,M2a2,8,2034.8,3.17,차량,진입 전(x=1.25) 차량 vehicle2 1.32s 후 진입,1.328,0.765,1.152,2035.2,0.4,0.147,False,2038.4,6.77,,False,WAITED,WAITED
+LL2_fast_conflict_M2a2_rep8,LL2,M2a2,8,2038.6,6.97,SPaT,진입 전(x=1.48) SPaT GREEN 남은 18.0s < 필요 18.0s,1.498,0.332,0.982,2039.0,0.4,0.131,False,,,,False,WAITED,WAITED
+LL2_fast_conflict_M2a8_rep6,LL2,M2a8,6,952.4,2.43,차량,진입 전(x=0.87) 차량 vehicle2 1.41s 후 진입,0.973,0.8,1.507,952.8,0.4,0.151,False,956.0,6.03,958.0,False,CROSSED,CROSSED_SAFE
+LL2_fast_conflict_M2a8_rep7,LL2,M2a8,7,1505.4,2.5,차량,진입 전(x=0.92) 차량 vehicle2 4.21s 후 진입,0.993,0.825,1.487,1505.8,0.4,0.145,False,,,,False,WAITED,WAITED
+LL2_fast_conflict_M2a8_rep8,LL2,M2a8,8,2078.2,2.55,차량,진입 전(x=0.79) 차량 vehicle2 1.35s 후 진입,0.858,0.773,1.622,2078.6,0.4,0.153,False,,,,False,WAITED,WAITED
