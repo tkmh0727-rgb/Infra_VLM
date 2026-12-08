@@ -1,0 +1,61 @@
+# S1 잔여시간 딜레마: 로봇이 출발할 때 보행자 녹색이 R초 남아 있다.
+# 카메라만 보는 로봇은 진입했다가 횡단 중 빨간불을 맞고, SPaT를 쓰는 로봇은 R이 부족하면 대기한다.
+#
+# 시험 흐름 (scenarios/run_trial.py):
+#   Stop -> 신호를 "보행자 녹색 R초 남음"에 정지시켜 둠 -> Play -> ROS 스택 기동 ->
+#   로봇이 출발(0.05 m 이동)하는 순간 신호 시간 재개 -> 결과 수집
+# 종료 조건: 횡단 완료(DONE), 또는 로봇이 대기 중 신호가 빨간불로 바뀜(WAIT 판정), 또는 시간 초과.
+
+scenario: S1_remaining_time
+extends: common.yaml
+
+situation:
+  title: S1 잔여시간 딜레마
+  summary: >-
+    로봇이 판단하는 순간 보행자 녹색이 R초 남아 있다. 장면은 비어 있고 신호도 녹색이라 영상만 보면 건너도
+    될 것 같지만, 남은 시간이 로봇의 횡단 필요 시간(위치 기준 약 14 s + 여유 5 s)보다 짧으면 도중에 빨간불이 된다.
+  actors: 없음 (배경 교통 끔)
+  check: 신호 잔여시간(SPaT)을 판단에 반영하는지. 카메라만 보는 방식(B0/B1)은 출발했다가 빨간불을 맞는다
+  expected: R >= 약 19 s면 GO, 그보다 짧으면 WAIT (다음 녹색을 기다림)
+
+conditions:
+  # 고정값 시험용 (--value로 남은 녹색 지정, 이전 방식)
+  green_left_s: [5, 10, 15, 18, 20, 22, 25]
+  quick_green_left_s: [10, 18, 22]
+
+condition:            # 무작위 시험: --value 0, 남은 녹색은 randomize에서
+  name: case
+  id: R
+  values: [0]
+  quick_values: [0]
+  labels: {0: rand}
+
+signal_setup:
+  green_left_s: 25
+
+randomize:
+  green_left_s: {uniform: [3, 25]}
+
+unfreeze: on_robot_move          # on_robot_move | at_world_x
+unfreeze_min_move_m: 0.05
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}   # 시험마다 균등분포로 흔듦 (seed는 시험 ID에서)
+
+vehicles: {enabled: false}       # S1은 차량 간섭 없이 (차량 그래프 비활성)
+
+methods:
+  B0: {decision_mode: vision_naive, clear_on_red: false}   # 카메라만, 진입 후 그대로
+  B1: {decision_mode: vision_naive, clear_on_red: true}    # 카메라만 + 빨간불 인지 (2026-10-28부터 Nav2 유지, 동작은 B0과 거의 같고 인지 시점만 기록)
+  P:  {decision_mode: fusion,       clear_on_red: true}    # 제안: SPaT + 카메라 (+ 의미 지도)
+  quick_methods: [B0, B1, P]
+
+repeats: 3
+
+expected:
+  # 정답 판단: 남은 녹색이 횡단 필요 시간(crossing_time 14.1 s + 여유 5 s) 이상이면 GO
+  # (2026-10-29: 로봇 최고 0.8 m/s 실측 14.1 s. 0.6 m/s 때 18.5 + 5 = 23.5, 그 전 28 + 5 = 33)
+  go_if_green_left_ge_s: 19.1
+
+limits:
+  trial_sim_timeout_s: 150       # 출발(신호 재개) 이후 시뮬레이션 시간 기준
+  trial_wall_timeout_s: 1500

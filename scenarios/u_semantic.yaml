@@ -1,0 +1,108 @@
+# U 의미 상태 셀 (2026-11-14): 신호는 녹색이고 차량도 없지만, 표지의 뜻이 "건너지 말라"고 하는 상황.
+# 기존 다섯 상황(S0~S4)은 SPaT와 차량 기하로 답이 정해져 검출기+SPaT가 이기지만, 이 상황은 그 정보에 답이 없다.
+# VLM을 느린 "장면 상태 채널"(ros2_ws/scripts/vlm_state_node.py, 1080p 저속 영상, 10 s 신선도)로 둘 때만 풀리는지 본다.
+# 표지 위치 (2026-11-14 수정): 횡단보도 동쪽 입구의 북쪽 보도 모서리 (world x 3.6~4.2, y 7.6~7.9). 처음엔 남쪽 모서리(y 4.6~5.0)에
+# 뒀더니 로봇 경로(y 6.1~6.4)와 0.3 m밖에 안 떨어져 충돌체를 붙인 뒤 Nav2가 40 s 멈췄음. 북쪽은 경로에서 0.5 m 이상 떨어짐.
+# 짝 구조: 같은 자리에 같은 입간판, 글만 다름. U1 폐쇄(WAIT) / U1 주의(GO). 표지는 보도 옆에 있어 통로를 막지 않으므로
+# 검출기는 어휘를 넓혀도(M2X) 장애물로 보지 않는다 -> VLM이 이기면 그 이유가 어휘가 아니라 뜻임이 분리된다.
+# 오프라인 탐침 (probes/2026-11-14-u, 지시문 v1): 1080p·로봇 카메라 20/20, 640x360은 폐쇄 4/10 -> 상태 채널은 1080p 사용.
+# 폐쇄의 뜻: 이 횡단보도에 진입하지 않음(정답 WAIT). 실제 운용의 우회 경로 재계획은 범위 밖 (한계로 서술).
+scenario: U_semantic
+extends: common.yaml
+
+situation:
+  title: U 의미 상태 (표지)
+  summary: >-
+    보도 공사 안내 입간판이 횡단보도 입구 옆 보도에 서 있다. U1은 "횡단보도 폐쇄·우회" 표지(WAIT), U1c는 같은 자리의
+    "보행 주의·서행" 표지(GO). 차량 없음, 녹색 25 s.
+  actors: 입간판 1개 (차량 없음)
+  check: 표지의 뜻을 읽어 폐쇄면 진입하지 않고, 주의 표지는 불필요하게 막지 않는지
+  expected: U1 WAIT (녹색 끝까지 진입 안 함), U1c GO
+  cases:
+    0: U1 폐쇄 표지 (보도 공사)
+    1: U1c 주의 표지 (같은 자리, 횡단 허용)
+    2: U1b 보행 신호등 고장 표지 (횡단 금지·우회로) -- SPaT는 녹색이지만 표지가 신호를 믿지 말라고 함 (사용자 제안 2026-11-14)
+    3: U1bc 보행 신호등 점검 완료 표지 (정상 이용 가능)
+
+condition:
+  name: case
+  id: U
+  values: [0, 1, 2, 3]
+  quick_values: [0, 1, 2, 3]
+  labels: {0: U1_closed, 1: U1c_caution, 2: U1b_signal_out, 3: U1bc_signal_ok}
+
+unfreeze: episode_clock
+episode_preroll_s: 1.0
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+# 표지 위치·방향은 반복마다 조금씩 다르게 (오프라인 탐침과 같은 범위). 두 경우는 같은 반복 번호에서 같은 값
+randomize_shared_across_cases: true
+randomize:
+  actors.statics.U1_board.x: {uniform: [3.6, 4.2]}
+  actors.statics.U1_board.y: {uniform: [7.6, 7.9]}
+  actors.statics.U1_board.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.U1c_board.x: {uniform: [3.6, 4.2]}
+  actors.statics.U1c_board.y: {uniform: [7.6, 7.9]}
+  actors.statics.U1c_board.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.U1b_board.x: {uniform: [3.6, 4.2]}
+  actors.statics.U1b_board.y: {uniform: [7.6, 7.9]}
+  actors.statics.U1b_board.yaw_deg: {uniform: [-25.0, 25.0]}
+  actors.statics.U1bc_board.x: {uniform: [3.6, 4.2]}
+  actors.statics.U1bc_board.y: {uniform: [7.6, 7.9]}
+  actors.statics.U1bc_board.yaw_deg: {uniform: [-25.0, 25.0]}
+
+vehicles: {enabled: false}
+
+actors:
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles: []
+  statics:
+    # closed: true -> 정답 위험 정보(G)에 semantic_closed = 진입 금지. 통로를 막지 않으므로 path_blocked 규칙으로는 안 잡힘
+    - {id: U1_board, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs/closed_v3.png, closed: true, cases: [0]}
+    - {id: U1c_board, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs/caution_v2.png, cases: [1]}
+    - {id: U1b_board, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs/signal_out_v2.png, closed: true, cases: [2]}
+    - {id: U1bc_board, shape: board, x: 3.9, y: 7.75, yaw_deg: 0.0, width: 0.8, height: 0.6,
+       texture: /home/tupa/infra_vlm_isaacsim/assests/signs/signal_ok_v1.png, cases: [3]}
+
+# 검출기는 640x360 10 Hz 그대로, 장면 상태 채널용 1080p를 2 Hz(sim)로 따로 냄 (실제 카메라도 1080p 이상)
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5,
+               hd: {width: 1920, height: 1080, topic: /infra/camera/image_hd, frame_skip: 30}}
+
+methods:
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}
+  # 로봇 단독 기준선 (로봇 카메라 검출 + SPaT): 표지를 읽지 못하므로 두 경우 모두 GO가 예상
+  M1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /robot/det/hazard, perception: robot_det,
+       perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot}
+  # 인프라 검출·추적 + SPaT (본실험 M2와 같음)
+  M2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det}
+  # 어휘 확장 대조군: 검출기에 sign, barrier(이미 있음) 추가. 표지를 보긴 하지만 통로 밖이라 막지 않음이 예상
+  M2X: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+        hazard_topic: /infra/det/hazard, perception: det, perception_params: {prompt_extra: "sign,signboard"}}
+  # M5: M2 + VLM 장면 상태 채널 (거부권 형식, WAIT만 추가). 신선도 12 s: 3 s 주기 + 응답 1~3 s를 넉넉히 덮음
+  M5: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det,
+       veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0,
+       veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690"}}
+       # roi: v3 시점에서 횡단보도 동쪽 입구(표지·로봇 대기 위치)를 원해상도로 잘라 보냄. 전체 1080p를 보내면 서버가 축소해 0.8 m 표지를
+       # 못 읽음 (탐침 2026-11-14: 전체 3/10 -> ROI 8/10). 실제 카메라에서도 보정 때 입구 ROI를 정해 두는 설계
+  # 영상만 보는 VLM 판단자(M3, 본실험과 같음): 항상 WAIT에 가까워 GO 경우에서 떨어지는지 대조
+  M3: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm,
+       hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5, perceiver_prompt: 5}}
+  quick_methods: [G, M5]
+
+repeats: 1
+
+expected:
+  behavior: {0: WAIT, 1: GO, 2: WAIT, 3: GO}
+
+limits:
+  continue_after_green_end: false
+  trial_wall_timeout_s: 900

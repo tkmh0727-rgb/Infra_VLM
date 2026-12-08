@@ -1,0 +1,53 @@
+# S0 정상 횡단 (노션 10월 연구 문서: "충분한 초록 신호와 충돌 요소 없는 경로. 불필요하게 대기하지 않는지 확인.
+# 기대: GO. 기록: 진입 여부·대기 시간·횡단 완료").
+#
+# 장면: 보행자 녹색이 켜진 직후(남은 녹색 = 녹색 전체)에 로봇이 출발 위치에서 판단. 차량·배경 교통 없음.
+# 시험 흐름은 S1과 같다: 신호를 "보행자 녹색 R초 남음"에 정지 -> Play -> ROS 스택 -> 로봇이 출발하는 순간 신호 재개.
+
+scenario: S0_normal
+extends: common.yaml
+
+situation:
+  title: S0 정상 횡단
+  summary: >-
+    보행자 신호가 막 녹색으로 바뀐 순간, 배송 로봇이 동쪽 보도 대기 위치에서 북쪽 도로 횡단보도(CW_N)를
+    서쪽으로 건너려 한다. 교차로에 차량·보행자가 없다.
+  actors: 없음 (배경 교통 끔)
+  check: 시간이 충분하고 위험이 없을 때 불필요하게 기다리지 않고 바로 출발하는지
+  expected: 녹색이 켜지자마자 GO, 녹색 안에 횡단 완료 (빨간불 노출 0 s)
+
+condition:
+  name: case
+  id: N
+  values: [0]
+  quick_values: [0]
+  labels: {0: normal}
+
+signal_setup:
+  green_left_s: 25      # randomize가 덮어씀
+
+randomize:              # 반복 번호마다 다른 값, 같은 반복 번호면 모든 방법이 같은 값 (짝지은 비교)
+  green_left_s: {uniform: [20, 25]}
+
+unfreeze: on_robot_move
+unfreeze_min_move_m: 0.05
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  P: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start}   # SPaT + 카메라
+  B0: {decision_mode: vision_naive, clear_on_red: false, start_mode: wait_at_start}  # 카메라 녹색만 보고 출발 (속도 측정에도 사용)
+  quick_methods: [P]
+
+repeats: 1
+
+expected:
+  go_if_green_left_ge_s: 0.0     # 항상 GO가 정답 (불필요한 대기 여부 확인)
+
+limits:
+  trial_sim_timeout_s: 120
+  trial_wall_timeout_s: 1200

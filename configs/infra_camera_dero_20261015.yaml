@@ -1,0 +1,20 @@
+# 2026-10-15 ~ 2026-11-09 시점 (11-09 이전 모든 시험·데이터셋 v1/v2가 이 시점). 예전 기록 재분석용, 바꾸지 말 것
+# 교차로(인프라) 카메라 보정값. VLM 입력의 시각 표시(vlm_overlay.py)가 world 좌표를 영상에 투영할 때 쓴다.
+# Isaac: /World/Infrastructure/Cameras/IntersectionCamera (사용자가 2026-10-15에 정한 값, dero_test_nav2.usd)
+# 실제 교차로에서는 같은 형식으로 그 카메라의 보정값을 넣는다.
+camera_id: IntersectionCamera
+frame: world                       # 아래 위치·자세의 기준 좌표계 (Isaac world, z 위)
+translate: [6.200000092387199, 1.1000000163912773, 5.300000078976154]
+orient_wxyz: [0.7915235908911874, 0.38254410481973145, 0.20739142199526245, 0.42911444978370683]
+convention: usd                    # USD 카메라: -Z 방향을 보고 +Y가 영상 위쪽
+focal_length_mm: 12.0
+horizontal_aperture_mm: 20.954999923706055
+image_size: [640, 360]             # 렌더 해상도 (세로 aperture는 가로 기준으로 맞춤)
+
+# world <-> 로봇 지도(map) 변환 (scenarios/common.yaml sim_eval과 같은 값)
+world_to_map: {world_ref: [5.996, 6.065], map_ref: [0.73, 0.0], yaw_deg: 180.0}
+
+# 그릴 대상 (world)
+crosswalk_world: [-3.1, 3.1, 4.9, 7.9]      # x0, x1, y0, y1 (CW_N)
+robot_box: {length_front: 0.65, length_rear: 0.68, half_width: 0.5, height: 0.9}
+robot_goal_map: [11.7, -0.3]

@@ -1,0 +1,58 @@
+# infra_camera_dero.yaml에서 camera_view.py가 만든 측정 보정값 (참값 + 고정 오차). 직접 고치지 말 것
+camera_id: IntersectionCamera
+frame: world
+translate:
+- 6.3
+- -0.5
+- 4.85
+orient_wxyz:
+- 0.8578337652
+- 0.4025731684
+- 0.1245948747
+- 0.2941635474
+convention: usd
+focal_length_mm: 12.0
+horizontal_aperture_mm: 20.954999923706055
+image_size:
+- 640
+- 360
+world_to_map:
+  world_ref:
+  - 5.996
+  - 6.065
+  map_ref:
+  - 0.73
+  - 0.0
+  yaw_deg: 180.0
+crosswalk_world:
+- -3.1
+- 3.1
+- 4.9
+- 7.9
+robot_box:
+  length_front: 0.65
+  length_rear: 0.68
+  half_width: 0.5
+  height: 0.9
+robot_goal_map:
+- 11.7
+- -0.3
+measured_from:
+  translate:
+  - 6.200000092387199
+  - -0.4000000059604645
+  - 4.8
+  orient_wxyz:
+  - 0.859809065523969
+  - 0.3972026559672809
+  - 0.1280999230153595
+  - 0.2941918262950147
+  error:
+    translate_m:
+    - 0.1
+    - -0.1
+    - 0.05
+    rpy_deg:
+    - 0.5
+    - -0.5
+    - 0.3

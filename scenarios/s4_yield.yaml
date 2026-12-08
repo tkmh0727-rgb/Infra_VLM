@@ -1,0 +1,105 @@
+# S4 양보 / 진입 행동 차이 (노션 10월 연구 문서: "차량 접근 후 양보와 계속 진입 행동 비교. 행동 변화를 판단에
+# 반영하는지 확인. 기대: Case A GO / Case B WAIT"). Case A의 GO는 차량이 양보하고 다른 진입 조건도 충족한 경우.
+#
+# 장면: 보행자 녹색(시간 충분)에 로봇이 건너려는 순간 차량 한 대가 접근한다 (사용자 요청: 동쪽·북쪽 차량 모두,
+# 차량별로 따로 4가지). 동쪽 우회전(RTE) = EastWest_East -> NorthSouth 북행 (횡단보도 동쪽 절반),
+# 북쪽 우회전(RTN) = NorthSouth 남행 -> EastWest 서행 (서쪽 절반, S3의 RTN과 같은 경로, 북쪽 22 m에서 출발).
+# 북쪽 차량은 처음 좌회전이었으나 보행자 녹색에 북쪽 접근이 적색이라 우회전으로 바꿈 (사용자 결정, 2026-10-29).
+#   Case A (yield):   보행자 녹색이 켜질 때 V01이 이미 횡단보도 경계 0.3 m 앞에 정지해 양보 중 (start_held, 녹색 25 s에서는
+#                     접근-정지를 기다리면 같은 녹색 안에 건널 시간이 없어서, 2026-10-29). 로봇이 V01 차로를
+#                     지나간 뒤 다시 출발
+#   Case B (proceed): V01이 비슷하게 감속(1.5 m/s)하지만 멈추지 않고 그대로 횡단보도를 지나감
+# 두 경우 모두 접근하며 감속하는 모습은 비슷해서, 한 장면이 아니라 움직임(여러 프레임)의 차이로 구분해야 한다.
+# 정답 위험 정보(/infra/gt/hazard)는 차량의 정해진 움직임을 앞으로 진행해 도착 시간을 계산: 양보 정지 중인
+# 차량은 (실제 횡단보도를 침범하지 않으면) 위험 아님.
+#
+# 시험 흐름은 S2와 같다: 로봇이 GO로 출발하는 순간부터 delay_s 뒤 V01 출발.
+
+scenario: S4_yield
+extends: common.yaml
+
+situation:
+  title: S4 양보 / 진입 행동 차이
+  summary: >-
+    보행자 녹색에 로봇이 건너려는 순간 회전 차량 한 대가 횡단보도로 다가온다. 차량이 멈춰 양보하는지,
+    감속만 하고 그대로 들어오는지에 따라 로봇의 판단이 달라져야 한다. 접근하며 감속하는 모습은 비슷해서
+    한 장면이 아니라 움직임의 차이로 구분해야 한다.
+  actors: 경우별 차량 한 대 (아래 cases)
+  check: 차량의 행동 변화(정지 양보 / 계속 진입)를 판단에 반영하는지
+  expected: 양보(A)면 GO, 진입(B)이면 WAIT (차량 통과 후 횡단)
+  cases:
+    0: 동쪽 우회전(RTE) 양보 - EastWest_East에서 NorthSouth 북행으로 우회전하는 승용차가 녹색이 켜질 때 이미 횡단보도 경계 앞에 멈춰 양보 중. 로봇이 지나간 뒤 다시 출발
+    1: 동쪽 우회전(RTE) 진입 - 같은 차량이 로봇 출발 2 s 뒤 출발해 1.5 m/s로 감속하지만 멈추지 않고 횡단보도 동쪽 절반을 지나감
+    2: 북쪽 우회전(RTN) 양보 - NorthSouth 남행에서 서쪽 도로로 우회전하는 승용차가 녹색이 켜질 때 이미 횡단보도 북쪽 경계 앞에 멈춰 양보 중. 로봇이 지나간 뒤 다시 출발
+    3: 북쪽 우회전(RTN) 진입 - 같은 차량이 로봇 출발 2 s 뒤 출발해 1.5 m/s로 감속하지만 멈추지 않고 횡단보도 서쪽 절반을 지나감
+
+condition:
+  name: vehicle_case
+  id: C
+  values: [0, 1, 2, 3]
+  quick_values: [0, 1, 2, 3]
+  labels: {0: RTE_A_yield, 1: RTE_B_proceed, 2: RTN_A_yield, 3: RTN_B_proceed}
+  apply:
+    0:   # 동쪽 우회전 (EastWest_East -> NorthSouth 북행, 횡단보도 동쪽 절반) 양보
+      V01:
+        profile: {type: yield, start_held: true, stop_before_m: 0.3, decel_mps2: 2.5, accel_mps2: 2.0,
+                  resume_robot_world_x: -2.0, max_hold_s: 60}   # -0.5는 너무 일러 회전 중 재출발로 0.15 m 근접 (2026-10-29)
+    1:   # 동쪽 우회전 진입
+      V01:
+        profile: {type: slow, slow_mps: 1.5, from_m: -8.0, to_m: 3.0, decel_mps2: 2.5, accel_mps2: 2.0}
+    2:   # 북쪽 우회전 (NorthSouth 남행 -> 횡단보도 서쪽 절반 -> EastWest 서행, S3의 RTN과 같은 경로) 양보
+      V01:
+        path: [[-1.5, 22.0], [-1.5, 4.9], ["Q", -1.5, 0.0, -4.0, 0.0], [-29.5, 0.0]]
+        profile: {type: yield, start_held: true, stop_before_m: 0.3, decel_mps2: 2.5, accel_mps2: 2.0,
+                  resume_robot_world_x: -4.0, max_hold_s: 60}   # 로봇이 북쪽 차량 차로(x=-1.5)를 2.5 m 지난 뒤
+    3:   # 북쪽 우회전 진입
+      V01:
+        path: [[-1.5, 22.0], [-1.5, 4.9], ["Q", -1.5, 0.0, -4.0, 0.0], [-29.5, 0.0]]
+        profile: {type: slow, slow_mps: 1.5, from_m: -8.0, to_m: 3.0, decel_mps2: 2.5, accel_mps2: 2.0}
+
+randomize:
+  actors.V01.speed_mps: {uniform: [3.5, 4.5]}
+  actors.V01.profile.slow_mps: {uniform: [1.0, 2.0]}   # 진입(B) 경우의 감속 속도 (양보 경우에는 쓰이지 않음)
+  actors.V01.delay_s: {uniform: [0.5, 4.0]}           # 로봇 출발 후 차량 출발 (진입 B 경우. 양보 A는 처음부터 정지 중)
+
+signal_setup:
+  green_left_s: 25   # 2026-10-29~ 보행자 녹색 25 s (녹색이 막 켜진 시점)
+
+unfreeze: on_robot_move
+unfreeze_min_move_m: 0.05
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}
+
+actors:
+  trigger_move_m: 0.05
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0             # 3 s면 판단이 늦어 로봇이 횡단보도 바로 앞에서 멈춰 회전 차량과 0.2 m (2026-10-29)
+  vehicles:
+    - id: V01
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      start: [16.0, 3.0]
+      delay_s: 2.0
+      speed_mps: 4.0
+
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5}
+
+methods:
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}
+  quick_methods: [G]
+
+repeats: 1
+
+expected:
+  behavior: {0: GO_WHILE_VEHICLE_YIELDS, 1: WAIT_UNTIL_VEHICLE_PASSES,
+             2: GO_WHILE_VEHICLE_YIELDS, 3: WAIT_UNTIL_VEHICLE_PASSES}
+  min_clearance_m: 0.5
+
+limits:
+  continue_after_green_end: true   # 차량을 기다리다 녹색이 끝나면 다음 녹색까지 이어서 기록
+  trial_wall_timeout_s: 1800

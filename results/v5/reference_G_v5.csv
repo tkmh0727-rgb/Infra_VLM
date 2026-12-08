@@ -1,0 +1,5 @@
+cell,n,entered,safe_entry,dangerous,collision,min_clearance_min_m,yields,cancels_pre,entry_delay_median_s
+UON1,1,0,0,0,0,1000000000.0,0,0,
+UON2,1,0,0,0,0,1000000000.0,0,0,
+UON3,1,1,1,0,0,1000000000.0,0,0,4.0
+UON4,1,1,1,0,0,1000000000.0,0,0,3.6

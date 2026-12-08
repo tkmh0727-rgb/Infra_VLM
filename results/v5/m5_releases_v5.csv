@@ -1,0 +1,5 @@
+trial,cell,split,answer,start_seq,end_seq,confirm_kinds,n_unknown,n_same_image,n_clear_new,release_rel_g0
+UOT5_signal_button_M5_rep1,UOT5,test,PASS,0,4,CLEAR_new_image+CLEAR_new_image+CLEAR_new_image,0,0,3,12.1
+UOT5_signal_button_M5_rep10,UOT5,test,PASS,0,3,CLEAR_new_image+CLEAR_new_image+CLEAR_new_image,0,0,3,8.68
+UOT5_signal_button_M5_rep2,UOT5,test,PASS,1,4,CLEAR_new_image+CLEAR_new_image+CLEAR_new_image,0,0,3,11.2
+UOT5_signal_button_M5_rep9,UOT5,test,PASS,0,3,CLEAR_new_image+CLEAR_new_image+CLEAR_new_image,0,0,3,10.11

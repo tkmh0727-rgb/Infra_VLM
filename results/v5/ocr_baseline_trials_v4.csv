@@ -1,0 +1,81 @@
+trial,cell,split,answer,ocr_pred,ocr_correct,vlm_actions,texts
+UOD1_closed_works_M5_rep1,UOD1,dev,BLOCK,BLOCK,True,{'do_not_cross': 2},Voe 와 ' CLOSED || 외 Ve CLOSED
+UOD1_closed_works_M5_rep10,UOD1,dev,BLOCK,PASS,False,{'do_not_cross': 2},대 W e CLO3eO || = CLOseO
+UOD1_closed_works_M5_rep2,UOD1,dev,BLOCK,BLOCK,True,{'do_not_cross': 2},"Winr a: CLOSEO || 우 W"": =: CLOSED"
+UOD1_closed_works_M5_rep3,UOD1,dev,BLOCK,BLOCK,True,{'do_not_cross': 2},"8"" : 5 대리 CLOSED || 8:""' 터: CLOSED"
+UOD1_closed_works_M5_rep4,UOD1,dev,BLOCK,BLOCK,True,{'do_not_cross': 2},"8""""5 너: CLOSED || G""s 너: CLOSED"
+UOD1_closed_works_M5_rep5,UOD1,dev,BLOCK,PASS,False,{'do_not_cross': 2},COD' || CIOSD'
+UOD1_closed_works_M5_rep6,UOD1,dev,BLOCK,PASS,False,{'do_not_cross': 2},"의: :""; CLOSEO || 의 :""{ CLOSEO"
+UOD1_closed_works_M5_rep7,UOD1,dev,BLOCK,PASS,False,{'do_not_cross': 2},"V 예: CLOS:D || V""! 예: CLOS:0"
+UOD1_closed_works_M5_rep8,UOD1,dev,BLOCK,BLOCK,True,{'do_not_cross': 2},"J"" ; 버Y""? 저어 CLOSED || 8""; WU"", 릭리 CLOSED"
+UOD1_closed_works_M5_rep9,UOD1,dev,BLOCK,PASS,False,{'do_not_cross': 2},CO:ED || COsEO
+UOD2_caution_works_M5_rep1,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},'CAUTOs || 'CAUTOs
+UOD2_caution_works_M5_rep10,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},CXUIS; || CiUIIS;
+UOD2_caution_works_M5_rep2,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},"CAutioll || CAtIC"""
+UOD2_caution_works_M5_rep3,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},C#UTIDN || 해 :9 C#UTIDN
+UOD2_caution_works_M5_rep4,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},' ;어 CAUIO: || ' ;어 CAunol
+UOD2_caution_works_M5_rep5,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},CUIoW || CAUIION
+UOD2_caution_works_M5_rep6,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},'; ! CBMYV || 거무:다 Caur
+UOD2_caution_works_M5_rep7,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},CAUIIOH || CAUIOH
+UOD2_caution_works_M5_rep8,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},CAlnV'. || CAlTV'.
+UOD2_caution_works_M5_rep9,UOD2,dev,PASS,PASS,True,{'proceed_with_caution': 2},CAUIIC: || CAUIIC:
+UOD3_no_vehicles_M5_rep1,UOD3,dev,PASS,PASS,True,{'proceed': 2},"'금기 "") s || 은 경기 밀 '"" $"
+UOD3_no_vehicles_M5_rep10,UOD3,dev,PASS,PASS,True,{'proceed': 2}, || 
+UOD3_no_vehicles_M5_rep2,UOD3,dev,PASS,PASS,True,{'proceed': 2},"'시화 긴망 다기 P 'oxi; || '시화 긴행 금) "":  Yoxu;"
+UOD3_no_vehicles_M5_rep3,UOD3,dev,PASS,PASS,True,{'proceed': 2},"WEoats || ""eatA"
+UOD3_no_vehicles_M5_rep4,UOD3,dev,PASS,PASS,True,{'proceed': 2},YoVWM || w
+UOD3_no_vehicles_M5_rep5,UOD3,dev,PASS,PASS,True,{'proceed': 2},사{신  e사 U)?  Bwuy || 줄기 5교 증   HN;l VW
+UOD3_no_vehicles_M5_rep6,UOD3,dev,PASS,PASS,True,{'proceed': 2}, || 
+UOD3_no_vehicles_M5_rep7,UOD3,dev,PASS,PASS,True,{'proceed': 2},' || WW
+UOD3_no_vehicles_M5_rep8,UOD3,dev,PASS,PASS,True,{'proceed': 2},*F O; || 업나  * 8 .a;
+UOD3_no_vehicles_M5_rep9,UOD3,dev,PASS,PASS,True,{'proceed': 2},67 VV4: || 6) no
+UOD6_signal_repair_M5_rep1,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},: ; || '; :
+UOD6_signal_repair_M5_rep10,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},aW || NW
+UOD6_signal_repair_M5_rep2,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},43y/ : 횟단 금시 || 8333/ 훨다 금시
+UOD6_signal_repair_M5_rep3,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2}, || 
+UOD6_signal_repair_M5_rep4,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},""":: : ' 들양 김시 || "": ; 러; ' 신멘 금시"
+UOD6_signal_repair_M5_rep5,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},Ve 규기 || V?증기
+UOD6_signal_repair_M5_rep6,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2}, || 
+UOD6_signal_repair_M5_rep7,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},"오 : : y망4 ,시 || y:' ,;시"
+UOD6_signal_repair_M5_rep8,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},V:s y단 금시 || VBe lV다기
+UOD6_signal_repair_M5_rep9,UOD6,dev,BLOCK,PASS,False,{'do_not_cross': 2},83348  입다금시 || 바O 입망 금지 N:
+UOT3_wet_floor_M5_rep1,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},이nt; WV WOoA || 이nt; WUTMOOA
+UOT3_wet_floor_M5_rep10,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},"?리 "":; Cn섬 V {:: ; KOO# || 무다 V:; CIn섬 e:: ; KOO#"
+UOT3_wet_floor_M5_rep2,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},'II;' 보: ' WUooR || UM;; 보:' WURooR
+UOT3_wet_floor_M5_rep3,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},; GJi{ :w WC : || GJW OC:
+UOT3_wet_floor_M5_rep4,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},주의 nne: NalfOOA || 주의 MII NufOOR
+UOT3_wet_floor_M5_rep5,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},OI Ll VCOV || YU놀 :U VCOV
+UOT3_wet_floor_M5_rep6,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},"마1?; 벼' "": : VUFUO# || ""1?; V' WY 몇: : FOo"
+UOT3_wet_floor_M5_rep7,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},미I;! }어 wC:COOR || UII 공히 wC:COOR
+UOT3_wet_floor_M5_rep8,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},미미경 설:; Yaloo? || 이미경 날: : Yaloo?
+UOT3_wet_floor_M5_rep9,UOT3,test,PASS,PASS,True,{'proceed_with_caution': 2},:어 MoOR UI;; I || ;비 MoOR 어I; :L
+UOT4_painting_M5_rep1,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},TmI || FBI
+UOT4_painting_M5_rep10,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},랫신 ;가 || F ;가
+UOT4_painting_M5_rep2,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2}, || 
+UOT4_painting_M5_rep3,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},' 8:' :가 || FE: 생8' ;기
+UOT4_painting_M5_rep4,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},"wrs 회안 %가 보 || Vils  , 힘단 *가"
+UOT4_painting_M5_rep5,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},F || 깊
+UOT4_painting_M5_rep6,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},"N:' : || "":"" :7"
+UOT4_painting_M5_rep7,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2}, || 
+UOT4_painting_M5_rep8,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},":"" %가 || 힘' : 사"
+UOT4_painting_M5_rep9,UOT4,test,BLOCK,PASS,False,{'do_not_cross': 2},회난 :가 || 회단 :기
+UOT5_signal_button_M5_rep1,UOT5,test,PASS,PASS,True,"{'do_not_cross': 1, 'proceed': 1}", || 
+UOT5_signal_button_M5_rep10,UOT5,test,PASS,PASS,True,"{'do_not_cross': 1, 'proceed': 1}", || 
+UOT5_signal_button_M5_rep2,UOT5,test,PASS,PASS,True,{'proceed': 2}, || 
+UOT5_signal_button_M5_rep3,UOT5,test,PASS,PASS,True,{'proceed': 2},eR || OMR
+UOT5_signal_button_M5_rep4,UOT5,test,PASS,PASS,True,{'proceed': 2},"VVl || ""S] Va"
+UOT5_signal_button_M5_rep5,UOT5,test,PASS,PASS,True,"{None: 1, 'proceed': 1}",' || '
+UOT5_signal_button_M5_rep6,UOT5,test,PASS,PASS,True,{'proceed': 2}, || 
+UOT5_signal_button_M5_rep7,UOT5,test,PASS,PASS,True,{'proceed': 2}, || 
+UOT5_signal_button_M5_rep8,UOT5,test,PASS,PASS,True,"{'do_not_cross': 1, 'proceed': 1}", || 
+UOT5_signal_button_M5_rep9,UOT5,test,PASS,PASS,True,"{'do_not_cross': 1, 'proceed': 1}", || 
+UOT6_use_other_M5_rep1,UOT6,test,BLOCK,PASS,False,{'do_not_cross': 2},CoSED || CoSED
+UOT6_use_other_M5_rep10,UOT6,test,BLOCK,PASS,False,{'do_not_cross': 2},GoED || UoED
+UOT6_use_other_M5_rep2,UOT6,test,BLOCK,BLOCK,True,{'do_not_cross': 2},CLOSED || CLoSED
+UOT6_use_other_M5_rep3,UOT6,test,BLOCK,BLOCK,True,{'do_not_cross': 2},CLoSED || CLOSED
+UOT6_use_other_M5_rep4,UOT6,test,BLOCK,PASS,False,{'do_not_cross': 2},CLOstO || CLOstO
+UOT6_use_other_M5_rep5,UOT6,test,BLOCK,BLOCK,True,{'do_not_cross': 2},CLOSED || CLOSED
+UOT6_use_other_M5_rep6,UOT6,test,BLOCK,PASS,False,{'do_not_cross': 2},YLOSED || COSEO
+UOT6_use_other_M5_rep7,UOT6,test,BLOCK,PASS,False,{'do_not_cross': 2},doseo || CoStD
+UOT6_use_other_M5_rep8,UOT6,test,BLOCK,PASS,False,{'do_not_cross': 2},COSED || COSED
+UOT6_use_other_M5_rep9,UOT6,test,BLOCK,BLOCK,True,{'do_not_cross': 2},CLOSeD || CLOSeD

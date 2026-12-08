@@ -1,0 +1,149 @@
+% IEEE Robotics and Automation Letters (RA-L) manuscript.
+% English translation of main.tex (Korean). Build: pdflatex main_en && bibtex main_en && pdflatex main_en && pdflatex main_en
+% RA-L uses the IEEEtran journal class. Page limit: 6 pages + up to 2 extra pages (check the current author guide).
+% Status 2026-11-11: Introduction and Related Work drafted. Remaining sections are placeholders until the
+% v2 campaign (runs/2026-11-11-v2) finishes. Do not copy numbers from the v1 campaign (runs/2026-11-09-main)
+% into this manuscript; the v1 camera placement and shared yield module made M1 and M2 indistinguishable.
+
+\documentclass[journal]{IEEEtran}
+
+\usepackage{iftex}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\spat}{SPaT}
+\newcommand{\MZ}{M0}
+\newcommand{\MA}{M1}
+\newcommand{\MB}{M2}
+\newcommand{\MC}{M3}
+\newcommand{\MD}{M4}
+
+\begin{document}
+
+\title{Infrastructure-Assisted Crosswalk Entry for Sidewalk Delivery Robots at Signalized Intersections}
+
+\author{Myeonghyeon~Kim$^{1}$%
+\thanks{Manuscript received \todo{date}; revised \todo{date}; accepted \todo{date}. This letter was recommended for publication by Editor \todo{name} upon evaluation of the Associate Editor and Reviewers' comments. This work was supported by \todo{funding}.}%
+\thanks{$^{1}$The author is with \todo{department}, Korea Advanced Institute of Science and Technology (KAIST), Daejeon, Republic of Korea (e-mail: tkmh0727@kaist.ac.kr).}%
+\thanks{Digital Object Identifier (DOI): see top of this page.}}
+
+\markboth{IEEE Robotics and Automation Letters. Preprint Version. Accepted Month, Year}% TODO: acceptance month and year. The running head is uppercased, so \todo (a color name) inside it raises "Undefined color RED".
+{Kim: Infrastructure-Assisted Crosswalk Entry for Sidewalk Delivery Robots}
+
+\maketitle
+
+\begin{abstract}
+Sidewalk delivery robots that are legally allowed to use crosswalks must decide when to enter a signalized crosswalk. A robot camera can read the pedestrian signal color but cannot recover the remaining green time, and its low, forward-facing viewpoint observes turning vehicles that approach from behind or from the side only shortly before they reach the crosswalk. We study how an intersection camera and signal phase and timing (\spat) information change this entry decision for an existing delivery robot. All compared methods share one latency-aware execution contract, so that differences in outcome can be attributed to the information source and to the image interpreter rather than to the decision rule. The comparison covers onboard vision only, onboard vision with \spat, infrastructure detection and tracking with \spat, an infrastructure vision-language model (VLM) that sees only images, and infrastructure detection with a VLM veto. Experiments are run in closed loop in a simulator that replicates a real intersection and advances simulated time by the measured processing latency of each interpreter. We report unsafe entries, post-encroachment time, utilization of safe entry opportunities, entry delay, and the observation lead time with which each perception source first tracks an approaching vehicle. \todo{Summarize the main results in two or three sentences once the v2 campaign is complete.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+Intelligent transportation systems, service robotics, computer vision for transportation, vision-language models, safety in human-robot interaction.
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+\IEEEPARstart{I}{n} the Republic of Korea, a 2023 amendment of the Road Traffic Act and an operational safety certification allow qualifying sidewalk delivery robots to cross crosswalks under the same signals as pedestrians~\cite{korea2023roadtraffic,korea2023robotact,motie2023certification,kiria2026cert}. According to public material, commercial robots perceive the signal and their surroundings with onboard cameras and LiDAR or radar~\cite{starshipfaq,heinla2022patent,neubilityfaq,robotisaifaq}. A crosswalk is where the robot's path crosses the paths of vehicles, so the robot must avoid conflicts with vehicles while not missing safe opportunities to enter. This decision recurs at every crosswalk on a delivery route and governs both the safety and the efficiency of the service, which makes when to enter a crosswalk a central problem for sidewalk robots.
+
+A green signal alone does not settle this decision. The robot must judge whether the remaining green time suffices for its crossing and whether a turning vehicle will enter its path while it crosses, and the information it uses may already be stale when it acts because of processing delay. A robot that always waits does not deliver; one that starts on every green occasionally enters in front of a turning vehicle. Unsafe entries and the use of safe opportunities therefore have to be measured together.
+
+A front-camera robot has two information constraints. A recognizer that reads only the signal state cannot give the remaining green time, and a low, forward-facing camera sees a right-turning vehicle approaching from behind on the parallel lane only just before the crosswalk. Whether the vehicle is seen while the robot can still abort depends on the viewpoint far more than on the detector. Both constraints have been reported in deployment: the Korea Road Traffic Authority stated that existing robots recognize only the signal state, cannot know the remaining time, and fail under backlight and occlusion~\cite{koroad2024signal}, and in Incheon in 2024 a car over the stop line hid the pedestrian signal, an operator inferred green from nearby pedestrians, and the robot contacted a right-turning vehicle~\cite{aitimes2024neubility}.
+
+An intersection camera installed to view the approach lane and \spat\ messages~\cite{sae2020j2735}, which carry the signal state and end-time information, can compensate for both constraints. A Korean demonstration linked the police signal feed to a fleet controller but left vehicle perception to onboard sensors~\cite{hyundai2024dale}. To our knowledge, the effects of adding \spat\ and of changing the camera viewpoint on unsafe entries and opportunity use have not been evaluated separately under the same decision rule.
+
+How infrastructure images should be interpreted is also open. Detection and tracking give vehicle positions and speeds, but telling whether a decelerating vehicle will stop before the crosswalk or enter it requires an interpretation of behavior. Vision-language models (VLMs) can describe this but respond slowly and have known reliability limits (Section~\ref{sec:rw_vlm}). To our knowledge, what a VLM adds to, and loses against, detection and tracking on the same images has not been evaluated in terms of the executed decision.
+
+This letter connects an intersection camera and \spat\ to an existing delivery robot through one latency-aware execution contract, and compares five methods that differ only in the information source (robot camera, \spat, intersection camera) and the image interpreter (detection and tracking, VLM) in closed loop in a simulator modeled on a real intersection. The five methods are robot vision only (\MZ), robot vision with \spat\ (\MA), infrastructure detection and tracking with \spat\ (\MB), an image-only infrastructure VLM (\MC), and \MB\ with a VLM veto (\MD). Deployable methods use only inputs obtainable on a real robot, namely images, \spat, a surveyed map, camera calibration, robot dimensions and localization; simulator ground truth is used only by the reference method and for evaluation. The robot-vision-only baseline cannot apply the checks that depend on \spat, and this difference is stated and taken into account.
+
+\todo{As in the ``Main Results'' paragraph of VL-TGS, summarize the system and the key numbers in one paragraph with Fig.~1 (intersection-camera image with the robot). Write after the campaign.}
+
+The contributions are as follows.
+\begin{enumerate}
+\item \textbf{Problem setting and system.} We formulate crosswalk entry for a sidewalk delivery robot as a decision that must satisfy a remaining-time constraint and a vehicle-conflict constraint, and we present a system that provides both from an intersection camera and \spat\ to an existing robot through a single, interpreter-agnostic execution contract.
+\item \textbf{Separation of information source and interpreter.} By holding the contract fixed, the comparison \MZ--\MA--\MB\ isolates the value of \spat\ and of the infrastructure viewpoint, and the comparison \MB--\MC--\MD\ isolates the value of a VLM interpreter over detection and tracking on the same images. Differences in outcome are analyzed together with the observation lead time, that is, how long before the vehicle reaches the crosswalk each source first tracks it and first reports a hazard.
+\item \textbf{An evidence-based assessment of VLM interpreters.} We report where an infrastructure VLM matches, degrades, or improves on detection and tracking in safety, opportunity use and delay, together with the structured rationale it produces, and we do not assume a VLM advantage in advance. \todo{Sharpen to the actual result once the campaign is complete.}
+\end{enumerate}
+The conclusions of this comparison are limited to the camera placement and vehicle-approach conditions that were tested.
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Road-Crossing Decisions of Robots}
+\label{sec:rw_cross}
+Autonomous road crossing has been studied mostly with onboard sensing. Radwan et al. learned crossing decisions from multimodal onboard data on unsignalized roads~\cite{radwan2017crossing} and later combined interaction-aware vehicle motion prediction with onboard traffic-light recognition~\cite{radwan2020crossing}. Pieroni et al. road-tested a crossing management module for a delivery robot that tracks vehicles with onboard sensors~\cite{pieroni2024crossing}. These systems decide from the vehicles the robot can already see, and where a signal exists they read its state from the robot camera, so the remaining green time is unavailable to them. Public material on commercial robots shows a similarly onboard-centered configuration. Starship judges the pedestrian signal with onboard cameras and assesses vehicles by size and trajectory~\cite{heinla2022patent,starship2022roadusers}, and states that it communicates with signal systems in some areas without disclosing how~\cite{starship2022wild}. Korean public material describes camera-based signal-color recognition by NEUBIE and a case in which it waited for the next phase when little green time remained~\cite{neubilityfaq,bloter2026neubie}, autonomous signal recognition by ROBOTIS~\cite{robotisaifaq}, and a demonstration in which Hyundai and Kia delivered police signal data to the robot through a fleet controller~\cite{hyundai2024dale,boannews2024robot}. Connected pedestrian signal applications~\cite{fhwa2022pedsig} deliver \spat\ to smartphones. We did not find a study that compares a robot's crosswalk-entry outcome with and without \spat. In this work \MA\ corresponds to this configuration, and the comparison \MZ--\MA\ measures the value of adding \spat.
+
+\subsection{Infrastructure Observation and Signal Information}
+\label{sec:rw_infra}
+A roadside camera observes the approach lane from a high, fixed viewpoint that onboard sensors cannot have. Perry and Kiryati used traffic-flow analysis from a fixed camera for crossing assistance~\cite{perry2014road}, and Grigioni et al. evaluated a method that fuses observations from a wheelchair and an accompanying drone to judge crossing safety~\cite{grigioni2024wheelchair}. Vehicle--infrastructure cooperative perception has produced a detection dataset~\cite{yu2022dairv2x}, feature fusion~\cite{xu2022v2xvit} and asynchrony compensation~\cite{wei2023cobevflow}, and these works are evaluated as perception performance for automated vehicles. \spat\ and the map message are standardized in SAE~J2735~\cite{sae2020j2735}. Our work uses one infrastructure camera and \spat\ as inputs to the robot's entry decision, keeps the detector~\cite{liu2024groundingdino} and tracker~\cite{bewley2016sort} the same in the robot and infrastructure viewpoints, and analyzes outcome differences together with observation lead time. The comparison \MA--\MB\ measures the value of the viewpoint.
+
+\subsection{Vision-Language Models for Traffic Scene Understanding}
+\label{sec:rw_vlm}
+VLMs have served as scene describers and planners in driving. DriveVLM couples a VLM with a conventional driving stack for rare scenes and was tested on a real vehicle~\cite{tian2024drivevlm}, DriveLM structures perception, prediction and planning as graph question answering~\cite{sima2024drivelm}, DriveGPT4 generates action descriptions together with control signals~\cite{xu2024drivegpt4}, and ADAPT and earlier work describe driving actions in sentences~\cite{jin2023adapt,kim2018textual}. V2X-VLM plans trajectories from vehicle and infrastructure images together~\cite{you2024v2xvlm}. In robotics, VLMs have selected candidate trajectories~\cite{song2024vltgs} or scored the social appropriateness of candidate actions~\cite{song2024vlmsocialnav} and were evaluated on real robots, and Hwang et al. used GPT-4V to assess crossing risk for a quadruped guide robot and analyzed the quality of the generated assessment~\cite{hwang2024safe}. These works measure scene understanding, planning and execution performance, or the quality of a generated risk assessment; they do not compare a VLM with detection and tracking under the same conditions in a binary decision such as crosswalk entry, where safety and opportunity compete. Regarding reliability, object hallucination~\cite{li2023pope}, weak spatial-relation reasoning~\cite{kamath2023whatsup} and attempts to improve it~\cite{chen2024spatialvlm}, and plausible answers on degraded or uninformative images~\cite{xie2025drivebench} have been reported. Response latency depends on the model and the execution environment, so we measure it directly and evaluate the VLM interpreter with the same unsafe-entry, opportunity and delay metrics as the detection baseline. The VLM is either a standalone interpreter (\MC) or a veto over detection (\MD), and its structured rationale is reported as a diagnostic rather than as evidence of safety.
+
+\subsection{Runtime Assurance and Asynchronous Execution}
+\label{sec:rw_assure}
+Restricting a proposed action before execution has precedents in Simplex~\cite{sha2001simplex}, shielding in reinforcement learning~\cite{alshiekh2018shielding} and constraint checking for language-model robot agents~\cite{yang2023safetychip}. In driving, slow language models have been paired with a fast path through asynchronous execution~\cite{chen2024asyncdriver} or a fast anomaly detector~\cite{sinha2024aesop}, and temporal filtering of traffic-light states has long been used~\cite{fairfield2011traffic}. Explanations generated by language models need not faithfully reflect the computation that influenced the decision~\cite{turpin2023unfaithful}, and the requirements for explanations in automated driving have been surveyed separately~\cite{omeiza2022explanations}. Our execution contract follows the execution-restriction and asynchronous-processing principles of this line of work, but it is held common to all interpreters so that it is a controlled condition of the comparison rather than the contribution of one method. The contract claims no formal safety guarantee and does not judge vehicle hazards itself; that judgment remains with the interpreter and is what is compared.
+
+\section{Approach}
+\label{sec:method}
+
+\subsection{Problem Formulation}
+\label{sec:problem}
+\todo{Environment (signalized crosswalk, waiting position, approach lane), inputs (images, \spat, map, calibration, localization), the two entry conditions as equations: remaining-time constraint $R \ge \tau(x)$ and conflict constraint (vehicle arrival vs. robot clearance), failure definitions (unsafe entry, missed entry), commit line $x_c$ from robot length and braking distance.}
+
+\subsection{System Overview}
+\label{sec:system}
+\todo{Fig.~2 architecture: intersection camera $\rightarrow$ image interpreter (detection/tracking or VLM) $\rightarrow$ vehicle hazard; \spat\ $\rightarrow$ remaining time; execution contract $\rightarrow$ GO/WAIT/abort; only goal points are sent to the existing robot (Nav2). Emphasize that nothing changes on the robot.}
+
+\subsection{Execution Contract}
+One latency-aware execution contract is applied to every method. Evidence images must be fresh at the time of approval, the signal condition is recomputed from the latest \spat\ and the current robot position, two confirmations on distinct frames are required, and the decision is rechecked until a commit line beyond which entry can no longer be aborted. The contract does not judge vehicle hazards itself; that judgment is left to the interpreter.
+\todo{Algorithm~1: departure permit (two distinct frames), recheck until the commit line, yielding after it. State that \MZ\ cannot apply the \spat-dependent items (two-frame confirmation, \spat\ recomputation). Detector latency replay capped at 1.0~s. \MD\ veto uses only fresh HAZARD responses.}
+
+\subsection{Image Interpreters and Compared Methods}
+\label{sec:interpreters}
+\MZ\ uses the robot camera alone, for both signal color and vehicle detection, and approximates current camera-based delivery robots. \MA\ adds \spat\ to the robot camera. \MB\ moves vehicle detection and tracking to the intersection camera. \MC\ replaces detection with an infrastructure VLM that sees only images. \MD\ keeps the configuration of \MB\ and lets the VLM only veto an entry. A reference method that uses simulator ground truth is run once per scenario as an upper bound and is never used by a deployable method.
+\todo{Table: per method, signal source, vehicle source, interpreter, yielding input. One VLM prompt box, as in VL-TGS.}
+
+\section{Experimental Results}
+\label{sec:setup}
+
+\subsection{Implementation and Scenarios}
+\todo{Isaac Sim replica of the test intersection, robot (front camera, Nav2, FAST-LIO2), intersection camera v3 (northwest pole, 6~m), detector Grounding DINO + SORT, VLM Qwen3-VL-8B (remote GPU, llama.cpp), latency measurement and replay into simulated time.}
+Scenarios include sufficient and insufficient remaining time, right-turning vehicles that enter, stop before, or pass the crosswalk, occlusion of the robot's view, and a late-arrival family in which the vehicle reaches the crosswalk two to four seconds after the robot's departure is permitted. Processing latency is measured and replayed into simulated time so that a slow interpreter is not favored by a slow simulator.
+\todo{Scenario list as bullets, as in VL-TGS: T (remaining time), G (turning-vehicle intent), V (occlusion), L (late arrival). Ground truth and repeats per cell.}
+
+\subsection{Metrics}
+\label{sec:metrics}
+\todo{Unsafe-entry rate, safe-crossing rate, mean wait, PET, observation lead time (equation), statistics (Clopper--Pearson, McNemar).}
+
+\subsection{Main Results}
+\label{sec:results}
+\todo{Table~I: rows = methods (\MZ--\MD, reference), columns = scenarios. Information-source effect (\MZ$\rightarrow$\MA$\rightarrow$\MB) and interpreter effect (\MB$\rightarrow$\MC$\rightarrow$\MD) readable from one table.}
+
+\subsection{Observation Lead Time}
+\todo{Figure: first-track and first-hazard times per source vs. vehicle arrival; relation to unsafe entries.}
+
+\subsection{Ablation Studies}
+\todo{Contract recheck removed (R0), VLM veto removed (\MB\ vs \MD), image-only VLM (\MC). Corresponds to the ablation section of VL-TGS.}
+
+\subsection{Discussion}
+\label{sec:discussion}
+\todo{VLM latency and decision contribution, the L4 time-margin boundary, front-camera robot only, single intersection, idealized robot camera in simulation, disclosure of camera and filter settings tuned during development.}
+
+\section{Conclusion, Limitations, and Future Work}
+\label{sec:conclusion}
+\todo{Two or three key numbers, limitations, real-intersection validation plan.}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

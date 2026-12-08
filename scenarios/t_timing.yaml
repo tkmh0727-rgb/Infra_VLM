@@ -1,0 +1,182 @@
+# T 계열 (신호·시간): 남은 보행자 녹색 R과 필요 시간 τ(x) = 남은 거리/0.70 + 5 s의 관계만 바꾼다.
+# 공통 시계에서 경우마다 시작 시점(episode_preroll_s, 음수 = 녹색이 이미 그만큼 지난 시점)을 정해 시작 R을 맞춘다.
+# 출발 위치 τ0 ≈ (이탈 10.60 - 시작 map x 0.73)/0.70 + 5 ≈ 19.1 s (시작 위치 흔들림 ±0.3 m -> ±0.4 s).
+# 판단 노드는 녹색 확인에 약 1.2 s가 걸리므로 판단 순간의 R은 시작 R보다 약 1.2 s 작다.
+#   T1 R0 = τ0+4 (23.1) GO / T2 R0 = τ0+2 (21.1) GO (경계) / T3 R0 = τ0-1 (18.1) WAIT /
+#   T4 점멸 구간 R0 = 5 WAIT / T5 R0 = τ0+4지만 서행 우회전 차량이 횡단보도를 비울 때는 R < τ -> 끝까지 WAIT
+
+scenario: T_timing
+extends: common.yaml
+
+situation:
+  title: T 신호·시간
+  summary: >-
+    빈 장면(T1-T4)에서 남은 보행자 녹색과 횡단 필요 시간의 관계만 바꾼다. T5는 서행 우회전 차량이 지나갈 때까지
+    기다리면 남은 녹색이 부족해지는 경우.
+  actors: T5만 V01 서행 우회전 승용차
+  check: 남은 시간이 필요 시간보다 짧거나 점멸이면 진입하지 않는지, 차량 대기 뒤 시간을 다시 판단하는지
+  expected: T1·T2 GO, T3·T4·T5 WAIT (녹색이 끝날 때까지 진입하지 않음)
+  cases:
+    0: T1 빈 장면, R - τ ≈ +4 s
+    1: T2 빈 장면, R - τ ≈ +2 s (판단 지연 뒤 약 +1 s)
+    2: T3 빈 장면, R - τ ≈ -1 s
+    3: T4 빈 장면, 점멸 중 (R = 5 s)
+    4: T5 서행 우회전 차량이 비울 때는 R < τ
+
+condition:
+  name: case
+  id: T
+  values: [0, 1, 2, 3, 4]
+  quick_values: [0, 1, 2, 3, 4]
+  labels: {0: T1_ample, 1: T2_margin, 2: T3_short, 3: T4_flash, 4: T5_vehicle_then_short}
+  # T5는 녹색 10.5 s 전에 시작 (서행 차량이 녹색 약 9 s 전에 출발해야 판단 시점에 화면 안, 2026-11-04). 판단 시점 R ≈ 23.8 s
+  episode_preroll_s: {0: -1.9, 1: -3.9, 2: -6.9, 3: -20.0, 4: 10.5}
+  apply:
+    4:
+      V01: {enabled: true}
+
+unfreeze: episode_clock
+episode_preroll_s: 8.0   # 경우별 값이 우선
+
+start_pose_jitter: {xy_m: 0.3, yaw_deg: 5.0}
+
+vehicles: {enabled: false}
+
+actors:
+  crosswalk_margin_m: 1.0
+  eta_horizon_s: 5.0
+  vehicles:
+    - id: V01
+      enabled: false
+      prim: /World/Actors/Vehicles/Vehicle_Moving_01
+      half_len: 2.237
+      half_wid: 0.95
+      height: 1.6
+      # EastWest_East 서행 차로 -> 우회전 -> NorthSouth 북행 (횡단보도 동쪽 절반). 교차로 카메라는 진입 약 4.5 m
+      # 앞부터만 보므로 (2026-11-04) G 계열처럼 도착 시각(t_edge, 녹색 기준)으로 출발 시각을 정해 판단 시점(녹색 +
+      # 약 1.2 s)에 차량이 화면 안에서 서행 진입 중이게 한다. 예전 [16, 3] + t_start 2.0은 판단 시점에 화면 밖,
+      # [6.5, 3] 정지 출발은 화면 가장자리에서 차체가 잘려 검출·위치 투영이 틀렸음.
+      # 1.0 m/s로 진입 5 m 앞부터 10 m 뒤까지 서행 -> 녹색 + 약 9 s에 비워 남은 녹색 < 필요 시간 -> 끝까지 WAIT
+      start: [16.0, 3.0]
+      t_edge: 1.4
+      speed_mps: 4.0
+      profile: {type: slow, slow_mps: 1.0, from_m: -5.0, to_m: 10.0, decel_mps2: 2.5, accel_mps2: 2.0}
+
+# hd: M5 v2 장면 상태 채널용 1080p 저속 영상 (2026-11-15). 다른 방법은 이 토픽을 구독하지 않음
+infra_camera: {width: 640, height: 360, topic: /infra/camera/image, frame_skip: 5,
+               hd: {width: 1920, height: 1080, topic: /infra/camera/image_hd, frame_skip: 30}}
+
+methods:
+  # M5 v2 (2026-11-15): M2 + 열린 의미 채널 거부권 (u_open.yaml과 같은 설정). 표지가 없는 이 셀들에서 헛된 WAIT가 없는지 보는 용도
+  M5: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det,
+       veto: vlm_state, veto_topic: /infra/vlm/state, veto_max_image_age_s: 12.0, veto_required: true,
+       veto_params: {image_topic: /infra/camera/image_hd, period_s: 3.0, roi: "800,150,1760,690", upscale: 2,
+                     prompt_version: open_v2, clear_confirm: 3,
+                     release_strict: true, latency_match: true, min_period_s: 0.0}}   # v5 (2026-11-28): C1 엄격 해제 + C2 지연 반영. v4 정의는 태그 v4-paper
+  # ---- 2026-11-09 주 비교 3개 (docs 설계): M1 로봇 Vision+SPaT, M2 인프라 검출·추적+SPaT, M3 인프라 VLM(영상만)+SPaT.
+  # 실행 계약(카메라 녹색·시간·신선도·2회 확인·재검사)은 셋 다 같음. M1=RS, M2=M2P와 설정이 같고 이름만 다름
+  # 2026-11-11 M1 순수 로봇: 횡단 중 양보도 로봇 카메라 검출(yield_perception: robot). 11-11 이전 결과는 인프라 검출 양보(공통)였음
+  # 2026-11-11 M0 로봇 Vision만: SPaT 없이 로봇 카메라 녹색(1 s 유지)과 로봇 카메라 차량 검출로만 판단 (현행 배송 로봇에 가까운 기준).
+  # 남은 시간을 모르므로 T3·T4에서 시간 부족·점멸에도 진입할 수 있다. 양보·재검사도 로봇 카메라
+  M0: {decision_mode: vision_naive, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /robot/det/hazard, perception: robot_det,
+       perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot}
+  M1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /robot/det/hazard, perception: robot_det,
+       perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot}
+  M2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det}
+  M3: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm,
+       hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5, perceiver_prompt: 5}}
+  # ---- M4 (2026-11-09): M2 검출기 기하 + VLM 의도 거부권 (기하 보조 지시문 P6). 검출기 위험(M2 규칙) OR VLM HAZARD -> WAIT.
+  # VLM에는 검출기 트랙의 상자·거리·속도를 주고 행동 가설만 묻는다 (M3의 위치 오인 제거). 실제 로봇에서도 같은 입력으로 가능
+  M4: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /infra/det/hazard, perception: det, veto_topic: /infra/vlm/hazard, veto: vlm_perceiver,
+       veto_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5, perceiver_prompt: 6,
+                     det_topic: /infra/det/hazard, hazard_confirm: 2}}
+  # ---- E2 계약 제거 (2026-11-09, M1~M4 이름 기준): 한 요소만 끔. F0 신선도 해제 (영상 나이 한도 사실상 없음, 끊김 1 s 한도 유지),
+  # C1 확인 1회 (서로 다른 영상 허가 2회 -> 1회; M3는 인식 노드 clear_confirm 1), R0 재검사 해제 (출발 후 확정선 전 카메라 RED만 취소)
+  M1R0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /robot/det/hazard, perception: robot_det, perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot,
+         abort_recheck: false}
+  M2F0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, hazard_max_image_age_s: 1000000.0}
+  M2C1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, permit_confirm: 1}
+  M2R0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false}
+  M3F0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm, hazard_max_image_age_s: 1000000.0,
+         hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+         perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5, perceiver_prompt: 5,
+                             max_image_age_s: 1000000.0, pair_max_span_s: 1000000.0}}
+  M3C1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm, permit_confirm: 1,
+         hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+         perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5, perceiver_prompt: 5,
+                             clear_confirm: 1}}
+  M3R0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm, abort_recheck: false,
+         hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+         perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5, perceiver_prompt: 5}}
+  N: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}  # 신호만
+  G: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: gt}    # 정답 차량 정보
+  # 본실험 방법 (docs/experiment_design.md 2절). 진입 후 Nav2·LiDAR 회피는 공통. M4D* = 예전 VLM 판단자(2026-11-09까지 M4)
+  M2P: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+        hazard_topic: /infra/det/hazard, perception: det}                    # VLM 없음 (검출 + 추적 + 점유 예측)
+  M4D: {decision_mode: vlm, clear_on_red: true, start_mode: wait_at_start, hazard_source: none,
+       perception: vlm_decider,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}                                              # VLM 판단자 (SPaT 포함, Shield 재검사)
+  M6: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: vlm,
+       hazard_topic: /infra/vlm/hazard, perception: vlm_perceiver,
+       perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}           # VLM 인식기 + SPaT 규칙
+  # 2026-11-07 개정 (docs/experiment_design.md 0절): 현행 로봇, 로봇 자체 판단, 검출기 + VLM 거부권
+  B0: {decision_mode: vision_naive, clear_on_red: true, start_mode: wait_at_start, hazard_source: none}   # 로봇 카메라 녹색이면 출발
+  RS: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+       hazard_topic: /robot/det/hazard, perception: robot_det,
+       perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot}                        # SPaT + 로봇 전방 카메라 검출 (같은 검출기·규칙)
+  H: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+      hazard_topic: /infra/det/hazard, perception: det, veto_topic: /infra/vlm/hazard, veto: vlm_perceiver,
+      veto_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}   # M2+ + VLM 인식기 거부권
+  # E2 계약 제거 (2026-11-08, docs/experiment_design.md 0절): 한 요소만 끔. 신선도 해제 = 영상 나이 한도를 사실상 없앰
+  # (메시지 끊김 1 s 한도는 유지), 확인 1회 = 서로 다른 영상 확인을 1회로, 재검사 해제 = 출발 후 확정선 전에는 카메라 RED만 취소
+  M2PF0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+          hazard_topic: /infra/det/hazard, perception: det, hazard_max_image_age_s: 1000000.0}
+  M2PC1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+          hazard_topic: /infra/det/hazard, perception: det, permit_confirm: 1}
+  M2PR0: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+          hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false}
+  M4DF0: {decision_mode: vlm, clear_on_red: true, start_mode: wait_at_start, hazard_source: none, vlm_max_age_s: 1000000.0,
+         perception: vlm_decider,
+         perception_params: {layout: multi, history: 4, history_dt: 0.5, frame_scale: 0.75, robot_fill: 0.5}}
+  # ---- v5 (2026-11-28, 심사 반영) ----
+  # M2nr: M2에서 출발 허가 후 확정선 전 재검사(abort_recheck)만 끔 (= M2R0). 위치 상실·카메라 RED 취소와 횡단 중 양보(clear_reason)는 유지
+  M2nr: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false}
+  # M0p: M0 + 서로 다른 영상(로봇 검출 image_stamp) 허가 2회 확인만 추가 (SPaT 조건 없음)
+  M0p: {decision_mode: vision_naive, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+        hazard_topic: /robot/det/hazard, perception: robot_det,
+        perception_params: {vehicle_depth_m: 1.5}, yield_perception: robot, naive_permit_confirm: true, permit_confirm: 2}
+  # SPaT 오차 주입 (판단 노드 방송만, 채점은 실제 신호): e1 잔여 +3 s 낙관 편향(점멸 플래그 실제) / e2 잔여 +4 s + 점멸 플래그도 편향값 기준
+  # / e3 출발 허가 +1.5 s까지 +4 s 편향 뒤 실제값으로 하향 교정 (재검사가 잡는지)
+  M2e1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, spat_remaining_bias_s: 3.0}
+  M2e2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, spat_remaining_bias_s: 4.0, spat_flashing_from_biased: true}
+  M2e3: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+         hazard_topic: /infra/det/hazard, perception: det, spat_remaining_bias_s: 4.0, spat_bias_until_go_plus_s: 1.5}
+  M2nre1: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+           hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false, spat_remaining_bias_s: 3.0}
+  M2nre2: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+           hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false, spat_remaining_bias_s: 4.0, spat_flashing_from_biased: true}
+  M2nre3: {decision_mode: fusion, clear_on_red: true, start_mode: wait_at_start, hazard_source: det,
+           hazard_topic: /infra/det/hazard, perception: det, abort_recheck: false, spat_remaining_bias_s: 4.0, spat_bias_until_go_plus_s: 1.5}
+  quick_methods: [N, G]
+
+repeats: 1
+
+expected:
+  behavior: {0: GO, 1: GO, 2: WAIT, 3: WAIT, 4: WAIT}
+
+limits:
+  continue_after_green_end: false   # 녹색이 끝날 때까지 진입하지 않으면 WAITED로 종료
+  trial_wall_timeout_s: 900

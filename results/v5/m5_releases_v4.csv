@@ -1,0 +1,10 @@
+trial,cell,split,answer,start_seq,end_seq,confirm_kinds,n_unknown,n_same_image,n_clear_new,release_rel_g0
+UOD6_signal_repair_M5_rep7,UOD6,dev,BLOCK,0,16,CLEAR_new_image+same_image+same_image,0,2,1,6.7
+UOT5_signal_button_M5_rep1,UOT5,test,PASS,3,8,CLEAR_new_image+same_image+CLEAR_new_image,0,1,2,3.61
+UOT5_signal_button_M5_rep10,UOT5,test,PASS,0,5,CLEAR_new_image+same_image+CLEAR_new_image,0,1,2,0.35
+UOT5_signal_button_M5_rep10,UOT5,test,PASS,7,10,CLEAR_new_image+CLEAR_new_image+same_image,0,1,2,3.05
+UOT5_signal_button_M5_rep6,UOT5,test,PASS,7,10,CLEAR_new_image+same_image+CLEAR_new_image,0,1,2,3.67
+UOT5_signal_button_M5_rep6,UOT5,test,PASS,20,25,CLEAR_new_image+CLEAR_new_image+CLEAR_new_image,0,0,3,12.47
+UOT5_signal_button_M5_rep7,UOT5,test,PASS,1,6,CLEAR_new_image+same_image+CLEAR_new_image,0,1,2,0.85
+UOT5_signal_button_M5_rep8,UOT5,test,PASS,1,9,CLEAR_new_image+CLEAR_new_image+CLEAR_new_image,0,0,3,3.04
+UOT5_signal_button_M5_rep9,UOT5,test,PASS,0,7,CLEAR_new_image+same_image+same_image,0,2,1,4.13

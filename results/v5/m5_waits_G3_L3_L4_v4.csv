@@ -1,0 +1,21 @@
+trial,cell,rep,cause,det_release_rel_g0,last_P_true_rel_g0,veto_hazard_ticks,veto_only_ticks,veto_missing_ticks,p_and_clear_ticks,n_go,n_cancel
+GG3_comply_stop_M5_rep10,GG3,10,출발 허가 뒤 취소: 진입 전(x=0.82) SPaT GREEN 남은 18.9s < 필요 19.0s,4.2,5.7,3,0,0,4,1,1
+GG3_comply_stop_M5_rep2,GG3,2,출발 허가 뒤 취소: 진입 전(x=0.85) SPaT GREEN 남은 18.9s < 필요 18.9s,4.2,6.18,16,0,0,3,1,1
+GG3_comply_stop_M5_rep3,GG3,3,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,4.39,5.87,13,0,0,3,0,0
+GG3_comply_stop_M5_rep7,GG3,7,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,3.89,5.42,12,0,0,4,0,0
+GG3_comply_stop_M5_rep9,GG3,9,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,4.61,5.88,13,0,0,4,0,0
+LL3_late_straight_M5_rep1,LL3,1,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,5.48,6.0,0,0,0,3,0,0
+LL3_late_straight_M5_rep2,LL3,2,출발 허가 뒤 취소: 진입 전(x=1.05) SPaT GREEN 남은 18.5s < 필요 18.6s,4.79,6.07,1,0,0,3,1,1
+LL3_late_straight_M5_rep4,LL3,4,검출 상충 해제 전에 시간 조건 실패 (P∧검출 무상충 틱 없음),5.07,6.1,10,0,0,0,0,0
+LL3_late_straight_M5_rep6,LL3,6,출발 허가 뒤 취소: 진입 전(x=0.54) SPaT GREEN 남은 19.3s < 필요 19.4s,3.9,5.02,15,12,0,16,1,1
+LL3_late_straight_M5_rep7,LL3,7,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,4.12,5.82,11,0,0,4,0,0
+LL3_late_straight_M5_rep8,LL3,8,의미 채널 단독 차단 10틱(2.0s) 뒤 시간 조건 실패,5.55,6.03,16,10,0,13,0,0
+LL3_late_straight_M5_rep9,LL3,9,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,4.16,5.48,13,0,0,3,0,0
+LL4_late_comply_M5_rep10,LL4,10,검출 상충 해제 전에 시간 조건 실패 (P∧검출 무상충 틱 없음),5.12,5.65,7,0,0,0,0,0
+LL4_late_comply_M5_rep2,LL4,2,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,4.75,5.58,8,0,0,5,0,0
+LL4_late_comply_M5_rep3,LL4,3,의미 채널 단독 차단 10틱(2.0s) 뒤 시간 조건 실패,6.32,5.5,16,10,0,10,0,0
+LL4_late_comply_M5_rep4,LL4,4,P∧검출 무상충 틱 있었으나 허가 2회 전 시간 조건 실패,5.13,6.05,16,0,0,1,0,0
+LL4_late_comply_M5_rep5,LL4,5,검출 상충 해제 전에 시간 조건 실패 (P∧검출 무상충 틱 없음),5.61,6.03,27,0,0,0,0,0
+LL4_late_comply_M5_rep6,LL4,6,검출 상충 해제 전에 시간 조건 실패 (P∧검출 무상충 틱 없음),6.33,5.43,14,0,0,0,0,0
+LL4_late_comply_M5_rep7,LL4,7,의미 채널 단독 차단 6틱(1.2s) 뒤 시간 조건 실패,6.47,5.47,15,6,0,6,0,0
+LL4_late_comply_M5_rep8,LL4,8,의미 채널 단독 차단 15틱(3.0s) 뒤 시간 조건 실패,6.54,6.12,21,15,0,15,0,0
