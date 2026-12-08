@@ -109,7 +109,14 @@ Simplex \cite{sha2001simplex}, 강화학습의 차폐 \cite{alshiekh2018shieldin
 \section{문제 정의}
 \label{sec:problem}
 
-\textbf{환경.} 로봇은 보도의 대기 위치에서 신호 횡단보도를 건너 반대편 보도로 이동한다. 지도 좌표에서 진행 방향을 $x$축으로
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_geometry.pdf}
+\caption{문제 정의의 기하와 신호 조건 (시뮬레이션 교차로). (a) 위에서 본 장면: 로봇 대기 위치, 진입 확정선 $x_{\mathrm{commit}}$, 횡단보도, $x_{\mathrm{clear}}$, 교차로 카메라 시야, 우회전·직진 차량 경로. (b) 로봇 뒤에서 본 같은 장면. (c) 교차로 카메라 시점(해석기 입력). (d) 보행 녹색 25~s 동안의 남은 시간 $R(t)$와 대기 위치의 필요 시간 $\tau(x_0)$; $P$가 참인 구간. (e) 식~(\ref{eq:tau}), (\ref{eq:p})와 위험 조건, 결과 정의.}
+\label{fig:geometry}
+\end{figure*}
+
+\textbf{환경.} 로봇은 보도의 대기 위치에서 신호 횡단보도를 건너 반대편 보도로 이동한다(그림~\ref{fig:geometry}). 지도 좌표에서 진행 방향을 $x$축으로
 두고, 로봇 뒷부분까지 횡단보도를 벗어나는 위치를 $x_{\mathrm{clear}}$라 한다. 로봇은 진입 확정선 $x_{\mathrm{commit}}$을 넘기
 전까지 진입을 취소하고 멈출 수 있고, 넘은 뒤에는 신호 때문에 되돌아가지 않으며 차량이 진로를 막을 때만 제자리에서 양보한다.
 본 구현의 $x_{\mathrm{commit}}$은 횡단보도 시작에서 로봇 앞 길이와 0.5~m를 뺀 위치이며, 0.5~m는 Nav2 감속도 설정(1~m/s$^2$)에서 계산한
@@ -149,8 +156,15 @@ P(t) \;=\; \big[\text{녹색, 점멸 아님}\big] \;\wedge\; \big[R(t) \ge \tau(
 \section{시스템과 실행 계약}
 \label{sec:method}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_system.pdf}
+\caption{시스템 구성. 교차로 인프라의 해석기 노드가 카메라 영상(촬영 시각 포함)과 SPaT로 위험 보고 또는 진입 제안을 만들어 로봇에 보내고, 로봇의 실행 노드가 지연 인식 실행 계약(①--⑥)으로 검사해 Nav2에 횡단 목표를 보내거나 취소한다. 진입 후 동작은 모든 방법이 같은 공유 모듈을 쓴다.}
+\label{fig:system}
+\end{figure*}
+
 \subsection{구성}
-그림~\todo{시스템 구성도}에 구성을 보였다. 인프라 측 해석기 노드는 교차로 카메라 영상(촬영 시각 포함), SPaT, 통신으로 받은 로봇
+그림~\ref{fig:system}에 구성을 보였다. 인프라 측 해석기 노드는 교차로 카메라 영상(촬영 시각 포함), SPaT, 통신으로 받은 로봇
 위치로 진입 제안 또는 위험 보고를 만들고, 근거 영상의 촬영 시각을 붙여 발행한다. 로봇 측 실행 노드는 이를 실행 계약으로 검사해
 Nav2 \cite{macenski2020nav2}에 횡단 목표를 보내거나 취소한다. 진입 이후의 경로 추종, LiDAR 기반 회피, 횡단 중 양보는 진입 결정과
 분리된 공유 모듈이 맡는다(\ref{sec:shared}절).
@@ -282,7 +296,19 @@ GO 대조 셀에서 함께 측정한다.
 대조해 단계별로 보고한다. ``강한 기준선''이라는 표현은 이 분석 뒤에만 쓴다.
 
 \subsection{시나리오 셀}
-셀마다 한 요인만 바꾸고(표~\ref{tab:cells}), 무작위 요소는 차량 출발 시각, 속도, 로봇 시작 위치($\pm$0.3~m, $\pm$5$^\circ$)로
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_scenarios.pdf}
+\caption{시나리오 셀. 셀마다 기록된 시험 한 회의 교차로 카메라 영상(640$\times$360)에서 차량과 로봇을 여러 시뮬레이션 시각에 겹쳐 표시하였다(시간이 지날수록 진함, $t=0$은 보행 녹색 시작). T: 빈 장면에서 시험 시작 시 남은 녹색 $R_0$와 필요 시간 $\tau_0$의 관계만 바꾼다(아래 막대: 적색--녹색 19~s--점멸 6~s, 눈금은 시험 시작, 가로선은 $\tau_0$). G: 같은 우회전 접근(녹색 $+1.0$--$1.8$~s 도착)에서 차량 행동만 바꾼다. L: 차량이 로봇 전방 카메라 화각 밖(뒤·옆)에서 늦게(녹색 $+2$--$4$~s) 도착한다. U: 차량 없이 보도 모서리의 입간판 하나가 횡단 가능 여부를 글로 알린다(그림~\ref{fig:signs}). 정답 GO/WAIT는 차량의 실제 통과 여부와 신호 시간, 표지의 뜻으로 정한다.}
+\label{fig:cells}
+\end{figure*}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_signs.pdf}
+\caption{U 셀의 입간판 12종. (a) 교차로 카메라 영상에서 표지 부분을 잘라 2배 확대한 상태 채널 입력과 확대. (b) 표지 12장: dev 4장은 열린 질문 지시문을 고정할 때 썼고, test 4장은 지시문 고정 뒤 폐루프에서 처음 보였으며, new 4장은 추가 시험에서 더했다. 정답은 표지 종류가 아니라 글의 뜻(건너지 말라 = BLOCK $\rightarrow$ WAIT, 그 외 = PASS $\rightarrow$ GO)으로 정하며, 방해 표지는 금지·고장 같은 낱말이 있으나 보행을 막지 않는다.}
+\label{fig:signs}
+\end{figure*}
+셀마다 한 요인만 바꾸고(그림~\ref{fig:cells}, 표~\ref{tab:cells}), 무작위 요소는 차량 출발 시각, 속도, 로봇 시작 위치($\pm$0.3~m, $\pm$5$^\circ$)로
 한정한다. 특정 방법이 유리한 셀마다 그 방법이 불리할 수 있는 대조 셀을 짝으로 둔다. 셀과 배치는 결과를 보기 전에 고정한다. V1/V2는 가림 차량의 유무가 함께 바뀌어 충돌 가능한 차량 수도 달라지므로 가림만의
 인과 효과로 해석하지 않으며, 두 시점의 가시성은 렌더링과 가시성 기록으로 확인한다 \todo{가시성 기록 확인}.
 
